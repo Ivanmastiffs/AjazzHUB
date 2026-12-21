@@ -8,6 +8,14 @@ A native Windows app for configuring AJAZZ keyboards and mice. It is fast, light
 
 [Italiano](#italiano)
 
+## Why I made it
+
+I've always liked AJAZZ products. The keyboards and mice are well built, look great and cost a fair price. The software has always been the problem. For me the official apps were hard to use, ugly and full of bugs: settings that didn't stick, confusing screens, and features that only half worked.
+
+So I decided to make my own. AJAZZ HUB is the app I wanted when I bought my AJAZZ devices: fast, clean, every change applied immediately, and nothing in the way between you and your device.
+
+I'm sharing it so other AJAZZ owners can use it too and, with your help, add support for more devices.
+
 ---
 
 ## Features
@@ -95,6 +103,11 @@ The software is provided "as is", without warranty. Changing device settings is 
 
 ## Italiano
 
+### Perché l'ho fatta
+
+I prodotti AJAZZ mi sono sempre piaciuti: tastiere e mouse ben costruiti, belli e a un prezzo onesto. Il problema è sempre stato il software. Per me le app ufficiali erano scomode da usare, brutte e piene di bug. Così ho deciso di farla io: AJAZZ HUB è l'app che avrei voluto trovare quando ho comprato le mie periferiche AJAZZ. La condivido perché possa servire anche ad altri e perché, con l'aiuto della community, supporti sempre più periferiche.
+
+### Cos'è
 **AJAZZ HUB** è un'app nativa per Windows per configurare tastiere e mouse AJAZZ: illuminazione, tasti, livello Fn, macro, profili, DPI, polling rate, sospensione, sincronizzazione dell'orologio e display. Le modifiche vengono applicate subito, senza tasto "Applica". L'app non ha bisogno di account né di connessione a internet.
 
 **Progetto non ufficiale.** AJAZZ HUB è un progetto indipendente: **non è affiliato, approvato, sponsorizzato o supportato da AJAZZ**. AJAZZ, il logo AJAZZ, i nomi dei prodotti e le fotografie dei prodotti presenti nell'app e nel repository sono **di proprietà dei rispettivi titolari**. Sono usati solo per identificare le periferiche compatibili e non sono coperti dalla licenza del codice.
