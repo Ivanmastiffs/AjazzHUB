@@ -8,6 +8,14 @@ A native Windows app for configuring AJAZZ keyboards and mice. It is fast, light
 
 [Italiano](#italiano)
 
+<p align="center">
+  <img src="docs/screenshots/home.png" alt="Home: connected devices" width="100%">
+</p>
+<p align="center">
+  <img src="docs/screenshots/keyboard.png" alt="Keyboard configurator" width="49%">
+  <img src="docs/screenshots/mouse.png" alt="Mouse configurator" width="49%">
+</p>
+
 ## Why I made it
 
 I've always liked AJAZZ products. The keyboards and mice are well built, look great and cost a fair price. The software has always been the problem. For me the official apps were hard to use, ugly and full of bugs: settings that didn't stick, confusing screens, and features that only half worked.
