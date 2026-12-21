@@ -1,0 +1,16 @@
+[package]
+name = "hub-imaging"
+description = "Image and GIF conversion for the AK820 Pro TFT display (128×128 RGB565)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+hub-protocol = { workspace = true }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "bmp"] }
+thiserror = "2.0.21"

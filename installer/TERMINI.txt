@@ -1,0 +1,23 @@
+AJAZZ HUB - Termini e condizioni d'uso
+
+Leggi con attenzione. Per installare AJAZZ HUB devi accettare questi termini.
+
+1. Che cos'è
+AJAZZ HUB è un programma per configurare le periferiche AJAZZ (luci, tasti, macro, display, impostazioni). È un progetto indipendente: non è affiliato, approvato o supportato da AJAZZ. AJAZZ, il logo AJAZZ, i nomi dei prodotti e le fotografie dei prodotti mostrate nel programma sono di proprietà dei rispettivi titolari; sono usati solo per identificare le periferiche con cui il programma funziona.
+
+2. Licenza
+Il programma è distribuito con licenza MIT oppure Apache 2.0, a tua scelta. Puoi usarlo, copiarlo e modificarlo nei limiti di queste licenze.
+
+3. Scritture sulla periferica
+AJAZZ HUB invia comandi alla periferica per cambiarne la configurazione. I comandi sono stati ricavati dal software originale e verificati, ma un'interruzione (cavo scollegato, periferica spenta, batteria scarica) durante un invio può lasciare la periferica in uno stato inatteso. Usalo sapendo che modifica la memoria della periferica.
+
+4. Nessuna garanzia
+Il programma è fornito "così com'è", senza garanzie di alcun tipo, esplicite o implicite, comprese quelle di commerciabilità, idoneità a uno scopo particolare e assenza di difetti. In nessun caso gli autori sono responsabili di danni, diretti o indiretti, alla periferica, al computer o ai dati, derivanti dall'uso o dall'impossibilità di usare il programma, nei limiti consentiti dalla legge.
+
+5. Dati
+AJAZZ HUB non invia dati in rete. Impostazioni, profili e immagini restano sul tuo computer, nelle cartelle %APPDATA%\AjazzHub e %LOCALAPPDATA%\AjazzHub.
+
+6. Installazione
+L'installazione rimuove completamente le versioni precedenti di AJAZZ HUB (programma, collegamenti e voce in Impostazioni > App) prima di installare questa. Le tue impostazioni e i tuoi profili vengono conservati. La disinstallazione rimuove tutto, impostazioni e profili compresi.
+
+Selezionando «Ho letto e accetto i termini e le condizioni» dichiari di aver letto e accettato questi termini.

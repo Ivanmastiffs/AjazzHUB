@@ -1,0 +1,40 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/hub-config",
+    "crates/hub-core",
+    "crates/hub-hid",
+    "crates/hub-i18n",
+    "crates/hub-protocol",
+    "crates/hub-imaging",
+    "crates/hub-device",
+    "crates/hub-app",
+]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+authors = ["AJAZZ HUB contributors"]
+repository = ""
+rust-version = "1.95"
+
+[workspace.dependencies]
+hub-config = { path = "crates/hub-config" }
+hub-core = { path = "crates/hub-core" }
+hub-device = { path = "crates/hub-device" }
+hub-hid = { path = "crates/hub-hid" }
+hub-i18n = { path = "crates/hub-i18n" }
+hub-imaging = { path = "crates/hub-imaging" }
+hub-protocol = { path = "crates/hub-protocol" }
+
+[workspace.lints.rust]
+unsafe_code = "allow"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

@@ -1,0 +1,23 @@
+AJAZZ HUB - Terms and conditions of use
+
+Please read carefully. To install AJAZZ HUB you must accept these terms.
+
+1. What it is
+AJAZZ HUB is a program to configure AJAZZ devices (lighting, keys, macros, display, settings). It is an independent project: it is not affiliated with, endorsed or supported by AJAZZ. AJAZZ, the AJAZZ logo, the product names and the product photographs shown in the program are the property of their respective owners; they are used only to identify the devices the program works with.
+
+2. Licence
+The program is distributed under the MIT licence or the Apache 2.0 licence, at your choice. You may use, copy and modify it within the limits of these licences.
+
+3. Writes to the device
+AJAZZ HUB sends commands to the device to change its configuration. The commands were derived from the original software and verified, but an interruption (cable unplugged, device switched off, flat battery) during a write can leave the device in an unexpected state. Use it knowing that it changes the device's memory.
+
+4. No warranty
+The program is provided "as is", without warranties of any kind, express or implied, including those of merchantability, fitness for a particular purpose and absence of defects. In no event shall the authors be liable for any damage, direct or indirect, to the device, the computer or data, arising from the use of or inability to use the program, to the extent permitted by law.
+
+5. Data
+AJAZZ HUB sends no data over the network. Settings, profiles and pictures stay on your computer, in the folders %APPDATA%\AjazzHub and %LOCALAPPDATA%\AjazzHub.
+
+6. Installation
+Installation completely removes earlier versions of AJAZZ HUB (program, shortcuts and entry in Settings > Apps) before installing this one. Your settings and profiles are kept. Uninstalling removes everything, settings and profiles included.
+
+By selecting «I have read and accept the terms and conditions» you declare that you have read and accepted these terms.

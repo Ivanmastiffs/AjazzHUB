@@ -1,0 +1,16 @@
+[package]
+name = "hub-protocol"
+description = "AK820 Pro protocol codecs and transactions (no I/O): family B feature reports, TFT, 2.4G drafts"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+hub-i18n = { workspace = true }
+thiserror = "2.0.21"
+serde = { version = "1.0.229", features = ["derive"] }

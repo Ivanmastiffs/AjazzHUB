@@ -1,0 +1,769 @@
+//! Device registry: decides what a physical device is and what AJAZZ HUB may do with it.
+//!
+//! The rules come from the phase 1 audit (docs/HARDWARE_REPORT.md). The VID
+//! alone never identifies a product (Sonix `0C45` is shared with other brands),
+//! so every rule also checks the product string or the HID collections.
+
+use crate::model::PhysicalDevice;
+use hub_hid::Bus;
+use hub_i18n::tr;
+use std::fmt;
+
+const VID_SONIX: u16 = 0x0C45;
+const VID_AJ179: u16 = 0x3151;
+/// Command collection of the AJ179 PRO on the cable (interface 2).
+pub const MOUSE_USAGE_PAGE: u16 = 0xFFFF;
+pub const MOUSE_USAGE: u16 = 0x0002;
+/// Usage of the AJ179 PRO event collection (input reports, same usage page).
+pub const MOUSE_EVENT_USAGE: u16 = 0x0001;
+
+/// AJAZZ product model.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Model {
+    Ak820Pro,
+    Aj179Pro,
+}
+
+impl Model {
+    pub fn name(self) -> &'static str {
+        match self {
+            Model::Ak820Pro => "AJAZZ AK820 Pro",
+            Model::Aj179Pro => "AJAZZ AJ179 PRO",
+        }
+    }
+}
+
+/// How the device is connected to the PC.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Connection {
+    UsbCable,
+    /// Through the 2.4 GHz USB receiver.
+    Receiver24G,
+    Bluetooth,
+    Other,
+}
+
+impl Connection {
+    fn from_bus(bus: Bus) -> Self {
+        match bus {
+            Bus::Usb => Connection::UsbCable,
+            Bus::BluetoothLe | Bus::BluetoothClassic => Connection::Bluetooth,
+            Bus::Other => Connection::Other,
+        }
+    }
+}
+
+impl fmt::Display for Connection {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Connection::UsbCable => tr("USB (cavo)", "USB (cable)"),
+            Connection::Receiver24G => tr("Ricevitore 2.4 GHz", "2.4 GHz receiver"),
+            Connection::Bluetooth => "Bluetooth",
+            Connection::Other => tr("Altro", "Other"),
+        })
+    }
+}
+
+/// Configuration protocol family (PROTOCOL_REPORT §3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProtocolFamily {
+    /// `04 xx` commands on 65-byte feature reports, collection `0xFF13`.
+    SonixFeature04,
+    /// 2.4 GHz receiver: 33-byte output/input reports on collection `0xFF60`
+    /// (`hub_protocol::dongle`); on-board lighting and clock only.
+    Dongle24G,
+    /// RongYuan PAN1080 mouse: 65-byte feature reports on usage page
+    /// `0xFFFF` usage 2, interface 2 (`hub_protocol::mouse`).
+    Pan1080Mouse,
+}
+
+/// What AJAZZ HUB can do with a recognised device.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Support {
+    /// Known protocol; writes allowed through `write` (phase 6 commands only).
+    Configurable { family: ProtocolFamily },
+    /// Recognised, but this connection exposes no configuration channel.
+    ReadOnly { reason: &'static str },
+    /// Recognised; the protocol for this connection is planned for a later phase.
+    Planned { reason: &'static str },
+    /// AJAZZ device that AJAZZ HUB does not support.
+    Unsupported { reason: &'static str },
+    /// Must never be touched (bootloader, firmware update).
+    Blocked { reason: &'static str },
+}
+
+impl Support {
+    /// Writable through a keyboard protocol (cable or receiver).
+    pub fn configures_keyboard(&self) -> bool {
+        matches!(
+            self,
+            Support::Configurable {
+                family: ProtocolFamily::SonixFeature04 | ProtocolFamily::Dongle24G
+            }
+        )
+    }
+
+    pub fn label(&self) -> &'static str {
+        match self {
+            Support::Configurable { .. } => "Supportato",
+            Support::ReadOnly { .. } => tr("Solo lettura", "Read only"),
+            Support::Planned { .. } => tr("Supporto previsto", "Support planned"),
+            Support::Unsupported { .. } => tr("AJAZZ non supportato", "AJAZZ not supported"),
+            Support::Blocked { .. } => "Bloccato",
+        }
+    }
+
+    pub fn explanation(&self) -> &'static str {
+        match self {
+            Support::Configurable {
+                family: ProtocolFamily::SonixFeature04,
+            } => tr(
+                "Canale comandi trovato (famiglia B). Scrittura disponibile per luci, tasti, macro, display, orologio e sospensione.",
+                "Command channel found (family B). Writing available for lighting, keys, macros, display, clock and sleep.",
+            ),
+            Support::Configurable {
+                family: ProtocolFamily::Dongle24G,
+            } => tr(
+                "Canale comandi 2.4G trovato.",
+                "2.4G command channel found.",
+            ),
+            Support::Configurable {
+                family: ProtocolFamily::Pan1080Mouse,
+            } => tr(
+                "Canale comandi trovato. Scrittura disponibile per tasti, DPI, macro e prestazioni.",
+                "Command channel found. Writing available for buttons, DPI, macros and performance.",
+            ),
+            Support::ReadOnly { reason }
+            | Support::Planned { reason }
+            | Support::Unsupported { reason }
+            | Support::Blocked { reason } => reason,
+        }
+    }
+}
+
+/// Outcome of recognition.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Recognition {
+    /// `None` for devices recognised only as a vendor component (e.g. bootloader).
+    pub model: Option<Model>,
+    pub title: String,
+    pub connection: Connection,
+    pub support: Support,
+    /// Identifier of the rule that matched, for logs and diagnostics.
+    pub rule: &'static str,
+}
+
+/// A physical device with its recognition, if any.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DetectedDevice {
+    pub device: PhysicalDevice,
+    pub recognition: Option<Recognition>,
+    /// Present for recognised devices only.
+    pub telemetry: Option<crate::telemetry::Telemetry>,
+}
+
+fn rec(model: Model, connection: Connection, support: Support, rule: &'static str) -> Recognition {
+    Recognition {
+        model: Some(model),
+        title: model.name().to_owned(),
+        connection,
+        support,
+        rule,
+    }
+}
+
+/// Returns what the device is, or `None` if it is not an AJAZZ device known to AJAZZ HUB.
+pub fn recognize(dev: &PhysicalDevice) -> Option<Recognition> {
+    match (dev.vendor_id, dev.product_id) {
+        (VID_SONIX, 0x7140) => Some(Recognition {
+            model: None,
+            title: "Bootloader Sonix (ISP)".into(),
+            connection: Connection::from_bus(dev.bus),
+            support: Support::Blocked {
+                reason: tr(
+                    "Modalità di aggiornamento firmware: AJAZZ HUB non comunica mai con questo dispositivo.",
+                    "Firmware update mode: AJAZZ HUB never talks to this device.",
+                ),
+            },
+            rule: "sonix.isp-7140",
+        }),
+
+        (VID_SONIX, 0x8009 | 0x800A) if dev.bus == Bus::Usb && dev.product_is("AK820") => {
+            let family_b = dev.collection(0xFF13).is_some_and(|c| c.feature_len == 65);
+            Some(if family_b {
+                rec(
+                    Model::Ak820Pro,
+                    Connection::UsbCable,
+                    Support::Configurable {
+                        family: ProtocolFamily::SonixFeature04,
+                    },
+                    "ak820pro.usb.family-b",
+                )
+            } else {
+                rec(
+                    Model::Ak820Pro,
+                    Connection::UsbCable,
+                    Support::Unsupported {
+                        reason: tr(
+                            "Canale comandi 0xFF13 (feature 65 B) assente: firmware o revisione diversi da quelli verificati.",
+                            "Command channel 0xFF13 (feature 65 B) missing: firmware or revision different from the ones verified.",
+                        ),
+                    },
+                    "ak820pro.usb.unknown-layout",
+                )
+            })
+        }
+
+        (VID_SONIX, 0x880D) if dev.bus == Bus::Usb && dev.collection(0xFF67).is_some() => {
+            let mut r = rec(
+                Model::Ak820Pro,
+                Connection::UsbCable,
+                Support::Unsupported {
+                    reason: tr(
+                        "Revisione 880D: protocollo (0xFF67/0xFF70) non ancora decodificato.",
+                        "Revision 880D: protocol (0xFF67/0xFF70) not decoded yet.",
+                    ),
+                },
+                "ak820pro.usb.rev-880d",
+            );
+            r.title.push_str(" (revisione 880D)");
+            Some(r)
+        }
+
+        (VID_SONIX, 0xFDFD)
+            if dev.bus == Bus::Usb
+                && dev.product_is("2.4G Dongle")
+                && dev
+                    .collection(0xFF60)
+                    .is_some_and(|c| c.input_len == 33 && c.output_len == 33) =>
+        {
+            Some(rec(
+                Model::Ak820Pro,
+                Connection::Receiver24G,
+                Support::Configurable {
+                    family: ProtocolFamily::Dongle24G,
+                },
+                "ak820pro.receiver-24g",
+            ))
+        }
+
+        (VID_SONIX, 0xFEFE)
+            if matches!(dev.bus, Bus::BluetoothLe | Bus::BluetoothClassic)
+                && dev.has_collection(0x0001, 0x0006) =>
+        {
+            Some(rec(
+                Model::Ak820Pro,
+                Connection::Bluetooth,
+                Support::ReadOnly {
+                    reason: tr(
+                        "In Bluetooth la tastiera non espone canali di configurazione. Per configurarla collegala via USB.",
+                        "Over Bluetooth the keyboard exposes no configuration channel. Connect it via USB to configure it.",
+                    ),
+                },
+                "ak820pro.bluetooth",
+            ))
+        }
+
+        // The VID is shared by many brands: the product string decides.
+        (VID_AJ179, 0x4026) if dev.bus == Bus::Usb && dev.product_is("AJAZZ AJ179 PRO") => {
+            let channel = dev.interfaces.iter().any(|i| {
+                i.usage_page == MOUSE_USAGE_PAGE && i.usage == MOUSE_USAGE && i.feature_len == 65
+            });
+            Some(if channel {
+                rec(
+                    Model::Aj179Pro,
+                    Connection::UsbCable,
+                    Support::Configurable {
+                        family: ProtocolFamily::Pan1080Mouse,
+                    },
+                    "aj179pro.usb",
+                )
+            } else {
+                rec(
+                    Model::Aj179Pro,
+                    Connection::UsbCable,
+                    Support::Unsupported {
+                        reason: tr(
+                            "Canale comandi (feature 65 B) assente: firmware diverso da quello verificato.",
+                            "Command channel (feature 65 B) missing: firmware different from the one verified.",
+                        ),
+                    },
+                    "aj179pro.usb.unknown-layout",
+                )
+            })
+        }
+
+        // A receiver the original drives. Which mouse is paired is known
+        // only once its id is read through it: the mouse worker hides the
+        // receiver when it is not an AJ179 PRO.
+        (VID_AJ179, pid)
+            if dev.bus == Bus::Usb
+                && hub_protocol::mouse::receiver::max_rate(pid).is_some()
+                && dev.interfaces.iter().any(|i| {
+                    i.usage_page == MOUSE_USAGE_PAGE
+                        && i.usage == MOUSE_USAGE
+                        && i.feature_len == 65
+                }) =>
+        {
+            Some(rec(
+                Model::Aj179Pro,
+                Connection::Receiver24G,
+                Support::Configurable {
+                    family: ProtocolFamily::Pan1080Mouse,
+                },
+                "aj179pro.receiver-24g",
+            ))
+        }
+
+        (VID_AJ179, 0x402C) if dev.collection(0xFF55).is_some() => Some(rec(
+            Model::Aj179Pro,
+            Connection::from_bus(dev.bus),
+            Support::ReadOnly {
+                reason: tr(
+                    "In Bluetooth la periferica non si configura: collegala con il cavo USB.",
+                    "Over Bluetooth the device cannot be configured: connect it with the USB cable.",
+                ),
+            },
+            "aj179pro.bluetooth",
+        )),
+
+        _ => None,
+    }
+}
+
+/// Recognises a paired Bluetooth device that is currently absent (no HID
+/// collections to inspect): only VID/PID pairs verified in the audit.
+pub fn recognize_paired(dev: &PhysicalDevice) -> Option<Recognition> {
+    match (dev.vendor_id, dev.product_id) {
+        (VID_SONIX, 0xFEFE) => Some(rec(
+            Model::Ak820Pro,
+            Connection::Bluetooth,
+            Support::ReadOnly {
+                reason: tr(
+                    "Associata ma non connessa: accendila o premi un tasto per riconnetterla. In Bluetooth la tastiera non espone canali di configurazione.",
+                    "Paired but not connected: switch it on or press a key to reconnect it. Over Bluetooth the keyboard exposes no configuration channel.",
+                ),
+            },
+            "ak820pro.bluetooth.paired",
+        )),
+        (VID_AJ179, 0x402C) => Some(rec(
+            Model::Aj179Pro,
+            Connection::Bluetooth,
+            Support::ReadOnly {
+                reason: tr(
+                    "Associata ma non connessa. In Bluetooth la periferica non si configura: collegala con il cavo USB.",
+                    "Paired but not connected. Over Bluetooth the device cannot be configured: connect it with the USB cable.",
+                ),
+            },
+            "aj179pro.paired",
+        )),
+        _ => None,
+    }
+}
+
+/// HID collections reconstructed from the phase 1 audit tables, for tests.
+#[cfg(test)]
+pub(crate) mod fixtures {
+    use hub_hid::{Bus, HidInterface};
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn iface(
+        container: &str,
+        vid: u16,
+        pid: u16,
+        release: u16,
+        bus: Bus,
+        mi: Option<u8>,
+        col: Option<u8>,
+        page: u16,
+        usage: u16,
+        lens: (u16, u16, u16),
+        product: Option<&str>,
+    ) -> HidInterface {
+        HidInterface {
+            path: format!(r"\\?\HID#{vid:04X}_{pid:04X}_{mi:?}_{col:?}"),
+            instance_id: String::new(),
+            container_id: Some(container.to_owned()),
+            vendor_id: vid,
+            product_id: pid,
+            release,
+            usage_page: page,
+            usage,
+            input_len: lens.0,
+            output_len: lens.1,
+            feature_len: lens.2,
+            manufacturer: product.map(|_| "SONiX".to_owned()),
+            product: product.map(str::to_owned),
+            bus,
+            interface_number: mi,
+            collection: col,
+            function_driver: None,
+        }
+    }
+
+    /// HARDWARE_REPORT §3.0: `0C45:8009`, firmware 0x0114.
+    pub fn ak820_usb() -> Vec<HidInterface> {
+        let c = "{AAAAAAAA-0000-0000-0000-000000000001}";
+        let p = Some("AK820");
+        let f = |mi, col, page, usage, lens| {
+            iface(
+                c,
+                0x0C45,
+                0x8009,
+                0x0114,
+                Bus::Usb,
+                Some(mi),
+                col,
+                page,
+                usage,
+                lens,
+                p,
+            )
+        };
+        vec![
+            f(0, None, 0x0001, 0x0006, (9, 2, 0)),
+            f(1, Some(1), 0x000C, 0x0001, (3, 0, 0)),
+            f(1, Some(2), 0x0001, 0x0080, (2, 0, 0)),
+            f(1, Some(3), 0x0001, 0x0006, (16, 0, 0)),
+            f(1, Some(4), 0x0001, 0x0002, (5, 0, 0)),
+            f(1, Some(5), 0xFFFF, 0x0001, (4, 0, 0)),
+            f(2, None, 0xFF68, 0x0061, (65, 4097, 0)),
+            f(3, None, 0xFF13, 0x0001, (65, 65, 65)),
+        ]
+    }
+
+    /// HARDWARE_REPORT §4.0: receiver `0C45:FDFD`, bcd 0x0138.
+    pub fn ak820_receiver() -> Vec<HidInterface> {
+        let c = "{AAAAAAAA-0000-0000-0000-000000000002}";
+        let p = Some("2.4G Dongle");
+        let f = |mi, col, page, usage, lens| {
+            iface(
+                c,
+                0x0C45,
+                0xFDFD,
+                0x0138,
+                Bus::Usb,
+                Some(mi),
+                col,
+                page,
+                usage,
+                lens,
+                p,
+            )
+        };
+        vec![
+            f(0, None, 0x0001, 0x0006, (9, 2, 0)),
+            f(1, None, 0x0001, 0x0002, (6, 0, 0)),
+            f(2, Some(1), 0x000C, 0x0001, (3, 0, 0)),
+            f(2, Some(5), 0xFFFF, 0x0001, (4, 0, 0)),
+            f(3, None, 0xFF60, 0x0061, (33, 33, 0)),
+            f(4, None, 0xFF59, 0x0061, (65, 65, 0)),
+        ]
+    }
+
+    /// HARDWARE_REPORT §2.3: Bluetooth LE `0C45:FEFE`, empty HID strings.
+    pub fn ak820_ble() -> Vec<HidInterface> {
+        let c = "{AAAAAAAA-0000-0000-0000-000000000003}";
+        let f = |col, page, usage, lens| {
+            iface(
+                c,
+                0x0C45,
+                0xFEFE,
+                0x0138,
+                Bus::BluetoothLe,
+                None,
+                Some(col),
+                page,
+                usage,
+                lens,
+                None,
+            )
+        };
+        vec![
+            f(1, 0x0001, 0x0006, (9, 2, 0)),
+            f(2, 0x0001, 0x0080, (2, 0, 0)),
+            f(3, 0x0001, 0x0002, (6, 0, 0)),
+            f(4, 0x000C, 0x0001, (3, 0, 0)),
+            f(5, 0x0001, 0x0006, (16, 0, 0)),
+            f(6, 0x000C, 0x0001, (2, 0, 0)),
+            f(7, 0x0001, 0x000E, (9, 0, 0)),
+        ]
+    }
+
+    /// AJ179 PRO in Bluetooth LE, as detected by hub-probe on 2026-12-07.
+    pub fn aj179_ble() -> Vec<HidInterface> {
+        let c = "{AAAAAAAA-0000-0000-0000-000000000004}";
+        let f = |col, page, usage, lens| {
+            iface(
+                c,
+                0x3151,
+                0x402C,
+                0x0300,
+                Bus::BluetoothLe,
+                None,
+                Some(col),
+                page,
+                usage,
+                lens,
+                None,
+            )
+        };
+        vec![
+            f(1, 0x0001, 0x0006, (9, 2, 0)),
+            f(2, 0x000C, 0x0001, (3, 0, 0)),
+            f(3, 0x0001, 0x0080, (2, 0, 0)),
+            f(4, 0x0001, 0x0006, (16, 0, 0)),
+            f(5, 0x0001, 0x0002, (8, 0, 0)),
+            f(6, 0xFF55, 0x0202, (66, 66, 0)),
+        ]
+    }
+
+    /// AJ179 PRO on the cable, as enumerated on 2026-12-19 (firmware 0x0301).
+    pub fn aj179_usb() -> Vec<HidInterface> {
+        let c = "{AAAAAAAA-0000-0000-0000-000000000007}";
+        let p = Some("AJAZZ AJ179 PRO");
+        let f = |mi, col, page, usage, lens| {
+            iface(
+                c,
+                0x3151,
+                0x4026,
+                0x0301,
+                Bus::Usb,
+                Some(mi),
+                col,
+                page,
+                usage,
+                lens,
+                p,
+            )
+        };
+        vec![
+            f(0, None, 0x0001, 0x0002, (8, 0, 0)),
+            f(1, Some(1), 0x000C, 0x0001, (3, 0, 0)),
+            f(1, Some(2), 0x0001, 0x0080, (2, 0, 0)),
+            f(1, Some(3), 0x0001, 0x0006, (8, 0, 0)),
+            f(1, Some(4), 0xFFFF, 0x0001, (4, 0, 0)),
+            f(2, None, 0xFFFF, 0x0002, (0, 0, 65)),
+        ]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fixtures::*;
+    use super::*;
+    use crate::model::group;
+
+    fn one(interfaces: Vec<hub_hid::HidInterface>) -> Option<Recognition> {
+        let devices = group(interfaces);
+        assert_eq!(devices.len(), 1);
+        recognize(&devices[0])
+    }
+
+    #[test]
+    fn ak820_usb_is_family_b() {
+        let r = one(ak820_usb()).expect("recognised");
+        assert_eq!(r.model, Some(Model::Ak820Pro));
+        assert_eq!(r.connection, Connection::UsbCable);
+        assert_eq!(
+            r.support,
+            Support::Configurable {
+                family: ProtocolFamily::SonixFeature04
+            }
+        );
+    }
+
+    #[test]
+    fn ak820_receiver_is_recognised() {
+        let r = one(ak820_receiver()).expect("recognised");
+        assert_eq!(r.model, Some(Model::Ak820Pro));
+        assert_eq!(r.connection, Connection::Receiver24G);
+        assert_eq!(
+            r.support,
+            Support::Configurable {
+                family: ProtocolFamily::Dongle24G
+            }
+        );
+    }
+
+    #[test]
+    fn ak820_bluetooth_is_read_only() {
+        let r = one(ak820_ble()).expect("recognised");
+        assert_eq!(r.model, Some(Model::Ak820Pro));
+        assert_eq!(r.connection, Connection::Bluetooth);
+        assert!(matches!(r.support, Support::ReadOnly { .. }));
+    }
+
+    #[test]
+    fn aj179_bluetooth_is_read_only() {
+        let r = one(aj179_ble()).expect("recognised");
+        assert_eq!(r.model, Some(Model::Aj179Pro));
+        assert!(matches!(r.support, Support::ReadOnly { .. }));
+    }
+
+    #[test]
+    fn mouse_receiver_is_configurable() {
+        // Same collections as the cable, a receiver's product id (HYPOTHESIS:
+        // the layout; the user's receiver was never enumerated here).
+        let receiver = || {
+            let mut r = aj179_usb();
+            for i in &mut r {
+                i.product_id = 0x5007;
+                i.product = Some("2.4G Wireless Receiver".into());
+            }
+            r
+        };
+        let r = one(receiver()).expect("recognised");
+        assert_eq!(r.connection, Connection::Receiver24G);
+        assert_eq!(
+            r.support,
+            Support::Configurable {
+                family: ProtocolFamily::Pan1080Mouse
+            }
+        );
+        let mut no_channel = receiver();
+        no_channel.retain(|i| i.feature_len != 65);
+        assert_eq!(one(no_channel), None);
+        let mut unknown = receiver();
+        for i in &mut unknown {
+            i.product_id = 0x5999;
+        }
+        assert_eq!(one(unknown), None);
+    }
+
+    #[test]
+    fn aj179_cable_is_configurable() {
+        let r = one(aj179_usb()).expect("recognised");
+        assert_eq!(r.model, Some(Model::Aj179Pro));
+        assert_eq!(r.connection, Connection::UsbCable);
+        assert_eq!(
+            r.support,
+            Support::Configurable {
+                family: ProtocolFamily::Pan1080Mouse
+            }
+        );
+        // Another brand on the same chip is not this mouse.
+        let mut other = aj179_usb();
+        for i in &mut other {
+            i.product = Some("Gaming Mouse".into());
+        }
+        assert_eq!(one(other), None);
+        let mut no_channel = aj179_usb();
+        no_channel.retain(|i| i.feature_len != 65);
+        assert!(matches!(
+            one(no_channel).unwrap().support,
+            Support::Unsupported { .. }
+        ));
+    }
+
+    #[test]
+    fn missing_command_channel_is_not_configurable() {
+        let mut usb = ak820_usb();
+        usb.retain(|i| i.usage_page != 0xFF13);
+        let r = one(usb).expect("recognised");
+        assert!(matches!(r.support, Support::Unsupported { .. }));
+    }
+
+    #[test]
+    fn other_sonix_keyboard_with_same_pid_is_ignored() {
+        let mut usb = ak820_usb();
+        for i in &mut usb {
+            i.product = Some("Other Keyboard".into());
+        }
+        assert_eq!(one(usb), None);
+    }
+
+    #[test]
+    fn isp_bootloader_is_blocked() {
+        let isp = vec![iface(
+            "{AAAAAAAA-0000-0000-0000-000000000005}",
+            0x0C45,
+            0x7140,
+            0x0100,
+            Bus::Usb,
+            None,
+            None,
+            0xFF00,
+            0x0001,
+            (65, 65, 0),
+            None,
+        )];
+        let r = one(isp).expect("recognised");
+        assert!(matches!(r.support, Support::Blocked { .. }));
+        assert_eq!(r.model, None);
+    }
+
+    #[test]
+    fn rev_880d_is_unsupported() {
+        let c = "{AAAAAAAA-0000-0000-0000-000000000006}";
+        let rev = vec![
+            iface(
+                c,
+                0x0C45,
+                0x880D,
+                0x0120,
+                Bus::Usb,
+                Some(2),
+                None,
+                0xFF68,
+                0x0061,
+                (65, 4097, 0),
+                None,
+            ),
+            iface(
+                c,
+                0x0C45,
+                0x880D,
+                0x0120,
+                Bus::Usb,
+                Some(3),
+                None,
+                0xFF67,
+                0x0001,
+                (65, 65, 0),
+                None,
+            ),
+        ];
+        let r = one(rev).expect("recognised");
+        assert!(r.title.contains("880D"));
+        assert!(matches!(r.support, Support::Unsupported { .. }));
+    }
+
+    #[test]
+    fn paired_rules_need_known_ids() {
+        let dev = |vid, pid| PhysicalDevice {
+            key: "k".into(),
+            vendor_id: vid,
+            product_id: pid,
+            release: 0x0138,
+            bus: Bus::BluetoothLe,
+            manufacturer: None,
+            product: None,
+            interfaces: Vec::new(),
+        };
+        let r = recognize_paired(&dev(0x0C45, 0xFEFE)).unwrap();
+        assert_eq!(r.model, Some(Model::Ak820Pro));
+        assert_eq!(r.connection, Connection::Bluetooth);
+        assert!(recognize_paired(&dev(0x3151, 0x402C)).is_some());
+        assert_eq!(recognize_paired(&dev(0x0C45, 0x8009)), None);
+        assert_eq!(recognize_paired(&dev(0x046D, 0xB023)), None);
+    }
+
+    #[test]
+    fn unrelated_device_is_not_recognised() {
+        let mouse = vec![iface(
+            "{BBBBBBBB-0000-0000-0000-000000000001}",
+            0x046D,
+            0xC077,
+            0x7200,
+            Bus::Usb,
+            None,
+            None,
+            0x0001,
+            0x0002,
+            (5, 0, 0),
+            Some("USB Optical Mouse"),
+        )];
+        assert_eq!(one(mouse), None);
+    }
+}

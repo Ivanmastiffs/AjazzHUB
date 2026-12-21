@@ -1,0 +1,13 @@
+[package]
+name = "hub-i18n"
+description = "AJAZZ HUB interface language: Italian and English texts side by side"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]

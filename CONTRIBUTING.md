@@ -1,0 +1,43 @@
+# Contributing to AJAZZ HUB
+
+Thanks for helping! The most useful contribution is **support for another AJAZZ device**. Fixes, translations and UI improvements are welcome too.
+
+> AJAZZ HUB is an unofficial project, not affiliated with AJAZZ. See [NOTICE](NOTICE).
+
+## Ground rules
+
+1. **Base every protocol detail on the official AJAZZ software.** Work out commands, report layouts and timings by studying what the official app sends: USB captures (Wireshark + USBPcap) or its own code. **Do not discover commands by trial and error on the device.** An unknown command can wipe settings or brick the firmware.
+2. **Separate facts from guesses.** In code comments and pull requests, mark what was confirmed by a capture or by the official app, and what is still a hypothesis or untested.
+3. **No firmware updates or flashing** code.
+4. **Keep UI texts generic.** Write "periferica" / "device", not "tastiera" / "keyboard", in shared screens. Every text needs Italian and English (`tr("it", "en")`).
+5. **Keep the UI minimal.** Changes apply automatically (`ui_kit::auto_apply`), so do not add "Apply" buttons.
+6. **No personal data** in commits: no serial numbers, names or e-mail addresses in captures.
+
+## Adding a device
+
+1. **Identify it.** Write down VID/PID, HID interfaces, usage page/usage and report lengths for each connection (cable, 2.4 GHz receiver, Bluetooth).
+2. **Protocol** in `crates/hub-protocol`. Reuse an existing family if the device speaks the same protocol: `session.rs`/`ops` for the AK820 Pro family, `mouse.rs` for RongYuan PAN1080 mice, `dongle.rs` for 2.4 GHz receivers. Otherwise add a module. Cover encoders and decoders with unit tests built from real captured reports.
+3. **Registry** in `crates/hub-device/src/registry.rs`. Add the `Model` variant and a rule that maps VID/PID/interface to the model and connection. Add a test.
+4. **Configurator** in `crates/hub-app/src/configurator`. Add a layout file with the key/button hotspots on the product photo, like `ak820_pro.rs` or `aj179_pro.rs`. Put the photos in `crates/hub-app/assets/official/<model>/` and list them in NOTICE.
+5. **Pages.** Shared pages (Macro, Profiles, Device settings) keep the same sidebar position on every device.
+6. **Check** before opening a pull request:
+
+   ```powershell
+   cargo fmt --all
+   cargo clippy --workspace --all-targets --release   # no warnings
+   cargo test --workspace --release
+   ```
+
+7. In the pull request, list **what you tested on real hardware** and on which connection.
+
+## Reporting a bug or requesting a device
+
+Open an issue with:
+- device model and connection (cable / 2.4 GHz / Bluetooth)
+- AJAZZ HUB version and Windows version
+- what happened and what you expected
+- for a new device: VID/PID (Device Manager → Details → Hardware IDs)
+
+## License
+
+By contributing you agree that your code is licensed under MIT OR Apache-2.0, like the rest of the project.

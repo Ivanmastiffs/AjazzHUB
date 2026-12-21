@@ -1,0 +1,102 @@
+# AJAZZ HUB
+
+A native Windows app for configuring AJAZZ keyboards and mice. It is fast, lightweight and needs no account or internet connection.
+
+> **Unofficial project.** AJAZZ HUB is not affiliated with, endorsed or supported by AJAZZ.
+> AJAZZ, the AJAZZ logo, product names and product photographs belong to their respective owners.
+> See [Trademarks and images](#trademarks-and-images).
+
+[Italiano](#italiano)
+
+---
+
+## Features
+
+- **Home with connected devices only.** The home screen shows the devices currently plugged in or paired. It shows battery level where the device reports it, and you can move between devices with the mouse wheel.
+- **Changes apply immediately.** There is no "Apply" button: each change is sent to the device a moment after you make it.
+- **Lighting.** Effects, colours and per-key lighting, plus a music rhythm mode.
+- **Key remapping.** Remap keys and the Fn layer on a virtual keyboard drawn under the device photo.
+- **Macros.** Record and edit macros, then assign them to keys or mouse buttons.
+- **Profiles.** Use the device's onboard profiles, each with its own name.
+- **Mouse.** Set DPI levels, polling rate, button mapping and sleep time.
+- **Device settings.** Set sleep time and clock sync, and send images to the display on devices that have one.
+- **Tray and autostart.** The app can start with Windows and stay in the notification area. It warns you when a battery runs low.
+- **Italian and English** interface.
+
+## Supported devices
+
+| Device | USB cable | 2.4 GHz receiver | Bluetooth |
+|---|---|---|---|
+| AJAZZ AK820 Pro (keyboard) | ✅ | ✅ | ✅ |
+| AJAZZ AJ179 PRO (mouse) | ✅ | ✅ (needs more testing) | status only |
+
+Is your AJAZZ device missing? See [CONTRIBUTING.md](CONTRIBUTING.md). Adding a new device is the main way to help.
+
+## Download
+
+Download the setup file from the [Releases](../../releases) page and run it. The installer needs no administrator rights: it installs for the current user only.
+
+## Building from source
+
+Requirements: Windows 10/11 and Rust **1.95** or newer.
+
+```powershell
+git clone <repository-url>
+cd AjazzHUB
+cargo run --release -p hub-app --bin ajazz-hub
+```
+
+Checks:
+
+```powershell
+cargo fmt --all
+cargo clippy --workspace --all-targets --release
+cargo test --workspace --release
+```
+
+Build the installer (`target\installer\AJAZZ-HUB-Setup-<version>.exe`):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File installer\build-installer.ps1
+```
+
+## Project layout
+
+| Crate | Purpose |
+|---|---|
+| `hub-hid` | HID device enumeration and I/O on Windows |
+| `hub-protocol` | Report encoders and decoders, one module per device family |
+| `hub-device` | Device registry (VID/PID/interface → model and connection) and links |
+| `hub-config` | User settings, macros and profiles, saved locally |
+| `hub-imaging` | Image processing for device displays |
+| `hub-i18n` | Italian/English texts |
+| `hub-core` | Shared types |
+| `hub-app` | The egui app (`ajazz-hub`) and its installer (`ajazz-hub-setup`) |
+
+## Privacy
+
+AJAZZ HUB sends no data over the network: it has no telemetry, account or update checks. Settings are stored on your PC.
+
+## Trademarks and images
+
+AJAZZ HUB is an independent, community project. It is **not affiliated with, endorsed, sponsored or supported by AJAZZ** or its parent company.
+
+**AJAZZ**, the **AJAZZ logo**, product names (for example *AK820 Pro* and *AJ179 PRO*) and the **product photographs** shown in the app and in this repository are the **property of their respective owners**. They are used only to identify the devices the software works with. The project claims no ownership of them, and the open-source licence below does **not** cover them. See [NOTICE](NOTICE).
+
+If you represent AJAZZ and want any material changed or removed, please open an issue.
+
+## License
+
+The source code is dual-licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option. Third-party trademarks and images are excluded (see above).
+
+The software is provided "as is", without warranty. Changing device settings is at your own risk.
+
+---
+
+## Italiano
+
+**AJAZZ HUB** è un'app nativa per Windows per configurare tastiere e mouse AJAZZ: illuminazione, tasti, livello Fn, macro, profili, DPI, polling rate, sospensione, sincronizzazione dell'orologio e display. Le modifiche vengono applicate subito, senza tasto "Applica". L'app non ha bisogno di account né di connessione a internet.
+
+**Progetto non ufficiale.** AJAZZ HUB è un progetto indipendente: **non è affiliato, approvato, sponsorizzato o supportato da AJAZZ**. AJAZZ, il logo AJAZZ, i nomi dei prodotti e le fotografie dei prodotti presenti nell'app e nel repository sono **di proprietà dei rispettivi titolari**. Sono usati solo per identificare le periferiche compatibili e non sono coperti dalla licenza del codice.
+
+Vuoi aggiungere la tua periferica AJAZZ? Leggi [CONTRIBUTING.md](CONTRIBUTING.md).

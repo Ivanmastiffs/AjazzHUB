@@ -1,0 +1,42 @@
+[package]
+name = "hub-app"
+description = "AJAZZ HUB desktop application"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "ajazz-hub"
+path = "src/main.rs"
+
+# The installer and uninstaller (installer/build-installer.ps1 appends the app).
+[[bin]]
+name = "ajazz-hub-setup"
+path = "src/setup/main.rs"
+
+[lints]
+workspace = true
+
+[build-dependencies]
+winresource = "0.1"
+
+[dependencies]
+hub-i18n = { workspace = true }
+anyhow = "1.0.105"
+eframe = { version = "0.38", default-features = false, features = ["glow", "default_fonts", "persistence"] }
+hub-config.workspace = true
+hub-core.workspace = true
+hub-device.workspace = true
+hub-protocol.workspace = true
+hub-imaging.workspace = true
+miniz_oxide = "0.8"
+rfd = { version = "0.15", default-features = false }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+single-instance = "0.3.3"
+tracing = "0.1.44"
+tray-icon = "0.28"
+windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_System_Com", "Win32_Media_Audio", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi", "Win32_Graphics_Dwm", "Win32_System_Threading", "Win32_Security"] }
+windows = { version = "0.62", features = ["Win32_System_Com", "Win32_UI_Shell"] }
+tauri-winrt-notification = "0.8.1"
