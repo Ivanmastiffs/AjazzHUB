@@ -154,9 +154,10 @@ fn entries(snapshot: &Snapshot) -> Vec<Entry> {
     out
 }
 
-/// Devices not supported yet, after the connected ones.
-fn coming_entries() -> Vec<Entry> {
-    vec![Entry {
+/// Devices not supported yet, after the connected ones; one that is
+/// connected already has its own entry.
+fn coming_entries(connected: &[Entry]) -> Vec<Entry> {
+    let mut out = vec![Entry {
         title: "AJAZZ AK33".to_owned(),
         connection: String::new(),
         // Never used for a coming device.
@@ -164,7 +165,9 @@ fn coming_entries() -> Vec<Entry> {
         battery: None,
         profile: None,
         coming: true,
-    }]
+    }];
+    out.retain(|c| !connected.iter().any(|e| e.title.starts_with(&c.title)));
+    out
 }
 
 /// Preference between links of the same device: lower is more capable.
@@ -286,7 +289,7 @@ impl Launcher {
         }
         // Coming devices after the connected ones, for their looks only.
         let mut entries = entries;
-        entries.extend(coming_entries());
+        entries.extend(coming_entries(&entries));
 
         let n = entries.len();
         self.focus = self.focus.min(n - 1);
