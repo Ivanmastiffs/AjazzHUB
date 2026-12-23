@@ -46,7 +46,7 @@ I'm sharing it so other AJAZZ owners can use it too and, with your help, add sup
 |---|---|---|---|
 | AJAZZ AK820 Pro (keyboard) | ✅ | ✅ | ✅ |
 | AJAZZ AJ179 PRO (mouse) | ✅ | ✅ (needs more testing) | status only |
-| AJAZZ AK33 RGB (keyboard) | recognised only, not configurable yet | not tested | not tested |
+| AJAZZ AK33 RGB (keyboard) | ✅ (keys, lighting, onboard profiles; no macros) | not tested | not tested |
 
 Is your AJAZZ device missing? See [CONTRIBUTING.md](CONTRIBUTING.md). Adding a new device is the main way to help.
 
