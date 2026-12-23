@@ -791,11 +791,11 @@ fn snap_dpi(v: u16, variant: &proto::Variant) -> u16 {
     snapped.clamp(variant.dpi_min, variant.dpi_max)
 }
 
-/// The model's levels as shipped, colours kept.
+/// The model's levels as shipped, as many as the mouse has; colours kept.
 fn default_dpi(variant: &proto::Variant, current: &DpiTable) -> DpiTable {
     DpiTable {
         current: variant.default_current,
-        levels: (0..variant.dpi_slots)
+        levels: (0..current.levels.len())
             .map(|i| {
                 let v = variant.default_dpi.get(i).copied().unwrap_or(0);
                 DpiLevel {
