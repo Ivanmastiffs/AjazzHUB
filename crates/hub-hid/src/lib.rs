@@ -422,6 +422,51 @@ impl ReportChannel {
         }
     }
 
+    /// Writes one output report given whole, its report ID first: for
+    /// collections with numbered reports.
+    pub fn write_numbered(&mut self, report: &[u8], timeout: Duration) -> Result<(), ReportError> {
+        if report.len() != self.output_len {
+            return Err(ReportError::Length {
+                got: report.len(),
+                report_len: self.output_len,
+            });
+        }
+        #[cfg(windows)]
+        {
+            match self.handle.write(report, timeout) {
+                Ok(_) => Ok(()),
+                Err(report::IoError::Timeout) => Err(ReportError::Timeout),
+                Err(report::IoError::Os(e)) => Err(ReportError::Os(e)),
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = timeout;
+            Err(ReportError::Unsupported)
+        }
+    }
+
+    /// Reads one input report whole, its report ID first.
+    pub fn read_numbered(&mut self, timeout: Duration) -> Result<Vec<u8>, ReportError> {
+        let mut report = vec![0u8; self.input_len];
+        #[cfg(windows)]
+        {
+            match self.handle.read(&mut report, timeout) {
+                Ok(n) => {
+                    report.truncate(n);
+                    Ok(report)
+                }
+                Err(report::IoError::Timeout) => Err(ReportError::Timeout),
+                Err(report::IoError::Os(e)) => Err(ReportError::Os(e)),
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (&mut report, timeout);
+            Err(ReportError::Unsupported)
+        }
+    }
+
     /// Reads one input report (payload without the report ID), waiting up to `timeout`.
     pub fn read_input(&mut self, timeout: Duration) -> Result<Vec<u8>, ReportError> {
         let mut report = vec![0u8; self.input_len];
