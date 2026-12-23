@@ -10,11 +10,13 @@
 //! - [`layout`]: ANSI key table (firmware LED index, HID usage, position).
 //! - [`dongle`]: 2.4 GHz frame draft (never sendable: protocol unverified).
 //! - [`mouse`]: the AJ179 PRO mouse (RongYuan PAN1080), captured on hardware.
+//! - [`ak33`]: the AK33 RGB keyboard, from the code of the original app.
 //!
 //! Sources: docs/PROTOCOL_REPORT.md. Byte layouts come from third-party
 //! analysis (ak820-center, ak820pro-modder; MIT) and are labelled in
 //! [`catalog`]; nothing here has been confirmed on the user's keyboard yet.
 
+pub mod ak33;
 pub mod catalog;
 pub mod dongle;
 pub mod frame;
