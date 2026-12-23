@@ -291,7 +291,9 @@ impl Options {
 
     /// The `0x53` write of this block: the read bytes with the header, the
     /// two constants the original always writes (bytes 17–18 = `FF 08`) and
-    /// its zeroed ranges.
+    /// its zeroed ranges. Bytes 32..40 were zero in that capture (firmware
+    /// 0x0301) but not on firmware 0x0303, which stores what is written
+    /// there: they go back as read, as their meaning is unknown.
     pub fn write_report(&self) -> Report {
         let mut r = self.raw;
         r[..8].fill(0);
@@ -300,7 +302,6 @@ impl Options {
         r[17] = 0xFF;
         r[18] = 0x08;
         r[19..24].fill(0);
-        r[32..40].fill(0);
         r[48..50].fill(0);
         r[61..].fill(0);
         seal(&mut r);
@@ -346,6 +347,23 @@ impl DpiTable {
         Self { current, levels }
     }
 
+    /// Fits the table to a model with `slots` levels. The mouse may report
+    /// fewer (6 on the PAW3395 with firmware 0x0303, 8 with 0x0301): its
+    /// own count is kept, and only an empty table is filled, with levels off.
+    pub fn fit(&mut self, slots: usize) {
+        if self.levels.is_empty() {
+            let off = DpiLevel {
+                x: 0,
+                y: 0,
+                color: [0xFF; 3],
+            };
+            self.levels.resize(slots, off);
+        }
+        self.levels.truncate(slots);
+        if usize::from(self.current) >= self.levels.len() {
+            self.current = 0;
+        }
+    }
     pub fn write_report(&self, profile: u8) -> Report {
         let mut r = [0u8; PAYLOAD_LEN];
         r[0] = cmd::SET_DPI;
@@ -1038,6 +1056,26 @@ mod tests {
         assert_eq!(firmware(&report("80 01 03 00 00 00 00 7f")), Some(0x0301));
     }
 
+    /// Replies read on 2026-12-23 from an AJ179 PRO (PAW3395) through its 8K
+    /// receiver (`3151:402D`), using the sequence in [`receiver`].
+    #[test]
+    fn receiver_replies_are_decoded() {
+        // Before a command: ready to send, nothing to read yet.
+        let s = receiver::status(&report("00 00 5d 01 00 01 02"));
+        assert!(s.paired && s.online && s.can_send && !s.can_read && !s.rf_boot);
+        assert_eq!(s.battery, 93);
+        // Command on its way to the mouse.
+        let s = receiver::status(&report("00 00 5d 01 00 00 02"));
+        assert!(s.paired && s.online && !s.can_send && !s.can_read);
+        // The mouse's reply is ready.
+        assert!(receiver::status(&report("01 00 5d 01 00 01 02")).can_read);
+
+        let id = device_id(&report("8f 3b 07 00 00 05 00 70"));
+        assert_eq!(id.and_then(variant), Some(&PAW3395));
+        assert_eq!(firmware(&report("80 03 03 00 00 00 00 7f")), Some(0x0303));
+        assert_eq!(receiver::max_rate(0x402D), Some(8000));
+    }
+
     #[test]
     fn options_are_decoded() {
         let o = Options::from_reply(report(OPTIONS_READ));
@@ -1130,6 +1168,43 @@ mod tests {
                 "54 00 06 08 00 00 00 9d 90 01 20 03 b0 04 40 06 60 09 80 0c 32 00 00 00 90 01 20 03 b0 04 40 06 60 09 80 0c 32 00 00 00 ff 00 00 00 ff 00 00 00 ff 00 ff ff ff ff 00 ff 00 ff ff 00 ff ff ff ff"
             )
         );
+    }
+
+    // Read 2026-12-23 from an AJ179 PRO (PAW3395) with firmware 0x0303.
+    const OPTIONS_READ_0303: &str = "d3 00 00 00 00 00 00 2c 00 01 02 00 00 00 0c 01 01 00 00 00 00 00 00 00 03 03 04 00 ff ff ff 00 01 00 00 00 ff ff ff 00 14 00 05 00 14 00 05 00 00 00 64 64";
+    const DPI_READ_0303: &str = "d4 00 02 06 00 00 00 2b 90 01 20 03 b0 04 40 06 60 09 80 0c 00 00 00 00 90 01 20 03 b0 04 40 06 60 09 80 0c 00 00 00 00 ff 00 00 00 ff 00 00 00 ff 00 ff ff ff ff 00 ff 00 ff ff 00 ff ff ff ff";
+
+    #[test]
+    fn option_writes_keep_the_bytes_of_unknown_meaning() {
+        let read = report(OPTIONS_READ_0303);
+        let mut o = Options::from_reply(read);
+        o.set_report_rate(ReportRate::Hz8000);
+        let w = o.write_report();
+        assert_eq!(w[9], 0x81);
+        assert_eq!(w[32..40], read[32..40]);
+    }
+
+    #[test]
+    fn dpi_table_keeps_the_count_the_mouse_reports() {
+        let mut t = DpiTable::from_reply(&report(DPI_READ_0303));
+        t.fit(PAW3395.dpi_slots);
+        assert_eq!((t.levels.len(), t.current), (6, 2));
+        assert_eq!(t.write_report(0)[3], 6);
+
+        let mut t = DpiTable::from_reply(&report(DPI_READ));
+        t.fit(PAW3395.dpi_slots);
+        assert_eq!(t.levels.len(), 8);
+        t.current = 7;
+        t.fit(PAW3950.dpi_slots);
+        assert_eq!((t.levels.len(), t.current), (6, 0));
+
+        let mut empty = DpiTable {
+            current: 0,
+            levels: Vec::new(),
+        };
+        empty.fit(6);
+        assert_eq!(empty.levels.len(), 6);
+        assert!(empty.levels.iter().all(|l| !l.enabled()));
     }
 
     #[test]
