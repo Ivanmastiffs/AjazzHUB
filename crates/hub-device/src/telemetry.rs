@@ -2,7 +2,7 @@
 //! interface health. No value here comes from talking to the device.
 
 use crate::model::PhysicalDevice;
-use crate::registry::{Connection, Recognition, Support};
+use crate::registry::{AK33_USAGE, AK33_USAGE_PAGE, Connection, Recognition, Support};
 use hub_hid::{BleDeviceInfo, HidInterface};
 use hub_i18n::tr;
 use std::fmt;
@@ -104,6 +104,26 @@ fn expected_collections(r: &Recognition) -> Vec<Expected> {
                     "Command channel 0xFFFF/0x0002 (feature 65 B)",
                 ),
                 matches: |i| i.usage_page == 0xFFFF && i.usage == 0x0002 && i.feature_len == 65,
+            },
+        ],
+        (
+            Connection::UsbCable,
+            Support::Configurable {
+                family: crate::ProtocolFamily::SonixReport04,
+            },
+        ) => vec![
+            keyboard,
+            Expected {
+                label: tr(
+                    "Canale comandi 0xFF1C/0x0092 (64 B)",
+                    "Command channel 0xFF1C/0x0092 (64 B)",
+                ),
+                matches: |i| {
+                    i.usage_page == AK33_USAGE_PAGE
+                        && i.usage == AK33_USAGE
+                        && i.input_len == 64
+                        && i.output_len == 64
+                },
             },
         ],
         (Connection::UsbCable, Support::Configurable { .. }) => vec![
@@ -332,6 +352,15 @@ mod tests {
             .unwrap();
         assert!(!drivers.ok);
         assert!(drivers.detail.contains("oem12.inf"));
+    }
+
+    #[test]
+    fn healthy_ak33() {
+        let dev = &group(ak33_usb())[0];
+        let r = recognize(dev).unwrap();
+        let t = collect(dev, &r, None);
+        assert!(t.healthy(), "{:?}", t.health);
+        assert!(t.health.len() >= 2);
     }
 
     #[test]

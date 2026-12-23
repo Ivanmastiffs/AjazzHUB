@@ -2,6 +2,7 @@
 //! the middle with the switch under it, one panel on the right.
 
 use super::Ak33;
+use super::preview::Preview;
 use crate::configurator::PREVIEW_HEIGHT;
 use crate::configurator::ak33_rgb::PROFILE;
 use crate::configurator::layout::{self, Part};
@@ -98,6 +99,7 @@ pub struct Pages {
     key_edit: Option<(&'static str, [u8; 3], f64)>,
     /// The effect to go back to from the per-key colours.
     last_effect: Effect,
+    effects: Preview,
 }
 
 impl Default for Pages {
@@ -114,6 +116,7 @@ impl Default for Pages {
             edit: None,
             key_edit: None,
             last_effect: Effect::Drift,
+            effects: Preview::default(),
         }
     }
 }
@@ -412,8 +415,22 @@ impl Pages {
         };
         let config = self.shown(kb);
         let per_key = config.is_some_and(|c| c.effect() == Some(Effect::PerKey));
+        let t = ui.input(|i| i.time) as f32;
+        if config
+            .and_then(|c| c.effect())
+            .is_some_and(Preview::animated)
+        {
+            ui.ctx().request_repaint();
+        }
         let (clicked, secondary, background, image) = {
-            let colors = |e: &Element| key_light(kb, config.as_ref()?, self.key_edit, e);
+            let colors = |e: &Element| {
+                let c = config.as_ref()?;
+                if c.effect().is_some_and(Preview::animated) {
+                    let lit = self.effects.light(c, e.id, t)?;
+                    return (c.brightness() > 0).then(|| light(lit, c.brightness()));
+                }
+                still_light(kb, c, self.key_edit, e)
+            };
             let mut view = PhotoView::new("ak33-lighting");
             let interactive = |_: &Element| per_key;
             view.interactive = &interactive;
@@ -766,9 +783,9 @@ fn level_light([r, g, b]: [u8; 3], level: u8) -> Option<Color32> {
         .map(|c| light(c, level))
 }
 
-/// The light of a key on the photo: its own colour, or the colours the
-/// effect uses, standing still (the movement is only on the keyboard).
-fn key_light(
+/// The light of a key on the photo when nothing moves: its own colour, or
+/// the effect's.
+fn still_light(
     kb: &Ak33,
     c: &Config,
     editing: Option<(&'static str, [u8; 3], f64)>,

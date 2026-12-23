@@ -58,13 +58,11 @@ impl EffectPreview {
     /// Light of key `id` at `t` seconds, at full brightness: the colour with
     /// its alpha as intensity. `None` when the key is dark.
     pub fn light(&self, effect: &LightingEffect, id: &str, t: f32) -> Option<Color32> {
-        let i = *self.ids.get(id)?;
-        let (intensity, hue) = self.sample(effect, i, t)?;
+        let (intensity, hue) = self.key_sample(effect, id, t)?;
         let intensity = intensity.clamp(0.0, 1.0);
         if intensity < 0.02 {
             return None;
         }
-        let rainbow = |h: f32| -> Color32 { Hsva::new(h.rem_euclid(1.0), 0.85, 1.0, 1.0).into() };
         let color = match (effect.mode, effect.colour_mode) {
             // Multicolore and Spettro are many colours by definition.
             (LightingMode::Colourful | LightingMode::Spectrum, _) | (_, ColourMode::Rainbow) => {
@@ -76,6 +74,16 @@ impl EffectPreview {
             }
         };
         Some(color.gamma_multiply(intensity))
+    }
+
+    /// Centre of key `id`.
+    pub fn position(&self, id: &str) -> Option<KeyPos> {
+        self.ids.get(id).map(|i| self.keys[*i])
+    }
+
+    /// (intensity, hue position) of key `id` at `t` seconds.
+    pub fn key_sample(&self, effect: &LightingEffect, id: &str, t: f32) -> Option<(f32, f32)> {
+        self.sample(effect, *self.ids.get(id)?, t)
     }
 
     /// (intensity, hue position) of key `i`; the hue is only used by the
@@ -288,6 +296,11 @@ impl EffectPreview {
     }
 }
 
+/// Fully lit colour at hue position `h`.
+pub fn rainbow(h: f32) -> Color32 {
+    Hsva::new(h.rem_euclid(1.0), 0.85, 1.0, 1.0).into()
+}
+
 /// Position along the direction of movement, 0 where the light starts.
 fn along(k: KeyPos, d: Direction) -> f32 {
     match d {
@@ -299,7 +312,7 @@ fn along(k: KeyPos, d: Direction) -> f32 {
 }
 
 /// Soft ring of `width` at `radius`: 1 on the ring, 0 away from it.
-fn ring(r: f32, radius: f32, width: f32) -> f32 {
+pub fn ring(r: f32, radius: f32, width: f32) -> f32 {
     (1.0 - (r - radius).abs() / width).max(0.0)
 }
 
@@ -311,7 +324,7 @@ fn hash(mut x: u32) -> u32 {
     x ^ (x >> 16)
 }
 
-fn hash01(x: u32) -> f32 {
+pub fn hash01(x: u32) -> f32 {
     (hash(x) >> 8) as f32 / (1u32 << 24) as f32
 }
 
