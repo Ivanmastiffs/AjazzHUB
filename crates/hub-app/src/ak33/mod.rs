@@ -2,7 +2,8 @@
 //! state they share, organised as `crate::mouse`.
 //!
 //! - `link`  — the worker thread, the only code that talks to the keyboard;
-//! - `pages` — the three pages.
+//! - `pages` — the three pages;
+//! - `preview` — the effects' movement on the photo.
 //!
 //! Everything lives on the keyboard and is read from it: nothing is saved
 //! here. Macros are not offered; a key that plays one written with the
@@ -10,6 +11,7 @@
 
 mod link;
 mod pages;
+mod preview;
 
 use eframe::egui;
 use hub_device::Snapshot;
