@@ -979,12 +979,12 @@ fn receiver_target(snapshot: Option<&Snapshot>) -> Option<&DetectedDevice> {
 /// A LED colour at brightness `level` (1..=5) as drawn on the photo.
 /// The light of an LED sent `c`: its hue, as strong as its brightness, so
 /// a dim key fades into the photo instead of casting a dark halo.
-fn led_light(c: Rgb) -> Option<Color32> {
+pub(crate) fn led_light(c: Rgb) -> Option<Color32> {
     let m = c.0.max(c.1).max(c.2);
     (m > 0).then(|| Color32::from_rgba_premultiplied(c.0, c.1, c.2, m))
 }
 
-fn light(color: Color32, level: u8) -> Color32 {
+pub(crate) fn light(color: Color32, level: u8) -> Color32 {
     color.gamma_multiply(0.45 + 0.55 * f32::from(level.min(5)) / 5.0)
 }
 

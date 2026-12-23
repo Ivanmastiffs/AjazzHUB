@@ -1,5 +1,6 @@
 //! Main window.
 
+use crate::ak33::{self, Ak33};
 use crate::brand;
 use crate::configurator::{self, ConfiguratorPage};
 use crate::device_settings;
@@ -157,11 +158,14 @@ impl Page {
         Page::DeviceSettings,
     ];
 
+    /// The pages of the AK33 RGB.
+    const AK33: [Page; 3] = [Page::Configurator, Page::Lighting, Page::Profiles];
+
     /// The pages of `model`.
     fn of(model: Model) -> &'static [Page] {
         match model {
-            // The AK33 RGB has no configurator yet, so it is never opened.
-            Model::Ak820Pro | Model::Ak33Rgb => &Self::DEVICE,
+            Model::Ak820Pro => &Self::DEVICE,
+            Model::Ak33Rgb => &Self::AK33,
             Model::Aj179Pro => &Self::MOUSE,
         }
     }
@@ -177,6 +181,15 @@ impl Page {
             Page::Macros => mouse::Page::Macros,
             Page::Profiles => mouse::Page::Profiles,
             Page::DeviceSettings => mouse::Page::Settings,
+            _ => return None,
+        })
+    }
+
+    fn ak33_page(self) -> Option<ak33::Page> {
+        Some(match self {
+            Page::Configurator => ak33::Page::Configurator,
+            Page::Lighting => ak33::Page::Lighting,
+            Page::Profiles => ak33::Page::Profiles,
             _ => return None,
         })
     }
@@ -237,6 +250,7 @@ struct HubApp {
     configurator: ConfiguratorPage,
     macros: MacroPage,
     mouse: Mouse,
+    ak33: Ak33,
     /// The device the pages are about (opened from the home screen).
     focused: Model,
     profiles: ProfilesPage,
@@ -395,6 +409,7 @@ impl HubApp {
             configurator: ConfiguratorPage::new(Some(KeyStore::new(paths.keys_file()))),
             macros: MacroPage::default(),
             mouse: Mouse::new(ctx, Some(hub_config::MouseStore::new(paths.mouse_file()))),
+            ak33: Ak33::new(ctx),
             focused: Model::Ak820Pro,
             launcher: Launcher::default(),
             flight: None,
@@ -478,6 +493,16 @@ impl HubApp {
             mouse::Event::Info(t) => self.status = Some(Status::Info(t)),
             mouse::Event::Error(t) => {
                 tracing::warn!(error = %t, "mouse");
+                self.status = Some(Status::Error(t));
+            }
+        }
+    }
+
+    fn handle_ak33_event(&mut self, event: ak33::Event) {
+        match event {
+            ak33::Event::Info(t) => self.status = Some(Status::Info(t)),
+            ak33::Event::Error(t) => {
+                tracing::warn!(error = %t, "ak33");
                 self.status = Some(Status::Error(t));
             }
         }
@@ -1090,6 +1115,9 @@ impl eframe::App for HubApp {
         if let Some(event) = self.mouse.poll(self.devices.snapshot()) {
             self.handle_mouse_event(event);
         }
+        if let Some(event) = self.ak33.poll(self.devices.snapshot()) {
+            self.handle_ak33_event(event);
+        }
         if let Some(event) = self.profiles.poll() {
             self.handle_profile_event(ctx, event);
         }
@@ -1137,6 +1165,8 @@ impl eframe::App for HubApp {
         self.configurator.hide_photo = self.flight.is_some_and(|f| !f.back);
         self.mouse
             .set_hide_photo(self.flight.is_some_and(|f| !f.back));
+        self.ak33
+            .set_hide_photo(self.flight.is_some_and(|f| !f.back));
         // Leaving a device page: the bars slide out over the home screen.
         let leave = self
             .leaving
@@ -1176,6 +1206,7 @@ impl eframe::App for HubApp {
         };
         self.configurator.panel_slide = slide;
         self.mouse.set_panel_slide(slide);
+        self.ak33.set_panel_slide(slide);
         self.settings_fade = slide;
         let p = palette(ui);
         if !launcher {
@@ -1281,7 +1312,8 @@ impl eframe::App for HubApp {
         let blocked: Option<String> = match self.focused {
             _ if !self.page.needs_device() => None,
             Model::Aj179Pro => self.mouse.blocked(self.devices.snapshot()),
-            Model::Ak820Pro | Model::Ak33Rgb => {
+            Model::Ak33Rgb => self.ak33.blocked(self.devices.snapshot()),
+            Model::Ak820Pro => {
                 devices::unavailable(self.devices.snapshot(), devices::Needs::Channel)
                     .map(str::to_owned)
             }
@@ -1383,6 +1415,15 @@ impl HubApp {
             if let Some(e) = self.mouse.page_ui(ui, page, self.devices.snapshot()) {
                 self.handle_mouse_event(e);
             }
+            return;
+        }
+        if self.focused == Model::Ak33Rgb
+            && let Some(page) = self.page.ak33_page()
+        {
+            if page == ak33::Page::Configurator {
+                ui.multiply_opacity(fade);
+            }
+            self.ak33.page_ui(ui, page, self.devices.snapshot());
             return;
         }
         match self.page {
@@ -1576,17 +1617,20 @@ impl HubApp {
         let ctx = ui.ctx().clone();
         let profile = match self.focused {
             Model::Aj179Pro => &*configurator::aj179_pro::PROFILE,
-            Model::Ak820Pro | Model::Ak33Rgb => self.configurator.profile(),
+            Model::Ak33Rgb => &*configurator::ak33_rgb::PROFILE,
+            Model::Ak820Pro => self.configurator.profile(),
         };
         let Some(cut) = configurator::photo_view::cutout_texture(&ctx, &profile.photo) else {
             return;
         };
         let to = if flight.back {
             self.launcher.focused_rect()
-        } else if self.focused == Model::Aj179Pro {
-            self.mouse.photo_rect()
         } else {
-            self.configurator.photo_rect()
+            match self.focused {
+                Model::Aj179Pro => self.mouse.photo_rect(),
+                Model::Ak33Rgb => self.ak33.photo_rect(),
+                Model::Ak820Pro => self.configurator.photo_rect(),
+            }
         }
         .unwrap_or(flight.from);
         // Coming forward, it waits for the page to be gone.
