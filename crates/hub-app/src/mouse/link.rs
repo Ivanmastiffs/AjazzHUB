@@ -368,17 +368,7 @@ fn read_dpi(
         return Err(unexpected());
     }
     let mut t = DpiTable::from_reply(&reply);
-    t.levels.resize(
-        variant.dpi_slots,
-        proto::DpiLevel {
-            x: 0,
-            y: 0,
-            color: [0xFF, 0xFF, 0xFF],
-        },
-    );
-    if usize::from(t.current) >= variant.dpi_slots {
-        t.current = 0;
-    }
+    t.fit(variant.dpi_slots);
     Ok(t)
 }
 

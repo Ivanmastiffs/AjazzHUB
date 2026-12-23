@@ -160,7 +160,8 @@ impl Page {
     /// The pages of `model`.
     fn of(model: Model) -> &'static [Page] {
         match model {
-            Model::Ak820Pro => &Self::DEVICE,
+            // The AK33 RGB has no configurator yet, so it is never opened.
+            Model::Ak820Pro | Model::Ak33Rgb => &Self::DEVICE,
             Model::Aj179Pro => &Self::MOUSE,
         }
     }
@@ -1280,7 +1281,7 @@ impl eframe::App for HubApp {
         let blocked: Option<String> = match self.focused {
             _ if !self.page.needs_device() => None,
             Model::Aj179Pro => self.mouse.blocked(self.devices.snapshot()),
-            Model::Ak820Pro => {
+            Model::Ak820Pro | Model::Ak33Rgb => {
                 devices::unavailable(self.devices.snapshot(), devices::Needs::Channel)
                     .map(str::to_owned)
             }
@@ -1575,7 +1576,7 @@ impl HubApp {
         let ctx = ui.ctx().clone();
         let profile = match self.focused {
             Model::Aj179Pro => &*configurator::aj179_pro::PROFILE,
-            Model::Ak820Pro => self.configurator.profile(),
+            Model::Ak820Pro | Model::Ak33Rgb => self.configurator.profile(),
         };
         let Some(cut) = configurator::photo_view::cutout_texture(&ctx, &profile.photo) else {
             return;
