@@ -22,6 +22,8 @@ pub const MOUSE_EVENT_USAGE: u16 = 0x0001;
 pub enum Model {
     Ak820Pro,
     Aj179Pro,
+    /// Recognised only: its protocol is not implemented.
+    Ak33Rgb,
 }
 
 impl Model {
@@ -29,6 +31,7 @@ impl Model {
         match self {
             Model::Ak820Pro => "AJAZZ AK820 Pro",
             Model::Aj179Pro => "AJAZZ AJ179 PRO",
+            Model::Ak33Rgb => "AJAZZ AK33 RGB",
         }
     }
 }
@@ -261,6 +264,32 @@ pub fn recognize(dev: &PhysicalDevice) -> Option<Recognition> {
                     ),
                 },
                 "ak820pro.bluetooth",
+            ))
+        }
+
+        // Its strings are generic ("SONiX", "USB DEVICE"), so the vendor
+        // collection is checked too. HYPOTHESIS: no other brand ships this
+        // product id with the same collections.
+        (VID_SONIX, 0x7903)
+            if dev.bus == Bus::Usb
+                && dev.product_is("USB DEVICE")
+                && dev.interfaces.iter().any(|i| {
+                    i.usage_page == 0xFF1C
+                        && i.usage == 0x0092
+                        && i.input_len == 64
+                        && i.output_len == 64
+                }) =>
+        {
+            Some(rec(
+                Model::Ak33Rgb,
+                Connection::UsbCable,
+                Support::Planned {
+                    reason: tr(
+                        "Periferica riconosciuta: il suo protocollo non è ancora implementato.",
+                        "Device recognised: its protocol is not implemented yet.",
+                    ),
+                },
+                "ak33rgb.usb",
             ))
         }
 
@@ -546,6 +575,47 @@ pub(crate) mod fixtures {
             f(2, None, 0xFFFF, 0x0002, (0, 0, 65)),
         ]
     }
+
+    /// AK33 RGB (82 keys, ANSI) on the cable, as enumerated on 2026-12-23.
+    pub fn ak33_usb() -> Vec<HidInterface> {
+        let c = "{AAAAAAAA-0000-0000-0000-000000000009}";
+        let p = Some("USB DEVICE");
+        let f = |mi, col, page, usage, lens| {
+            iface(
+                c,
+                0x0C45,
+                0x7903,
+                0x0203,
+                Bus::Usb,
+                Some(mi),
+                col,
+                page,
+                usage,
+                lens,
+                p,
+            )
+        };
+        vec![
+            f(0, None, 0x0001, 0x0006, (9, 2, 65)),
+            f(1, Some(1), 0x0001, 0x0006, (16, 0, 0)),
+            f(1, Some(2), 0x0001, 0x0080, (2, 0, 0)),
+            f(1, Some(3), 0x000C, 0x0001, (3, 0, 0)),
+            f(1, Some(4), 0xFF1C, 0x0092, (64, 64, 0)),
+        ]
+    }
+
+    /// 8K receiver of the AJ179 PRO (PAW3395, id 1851), as enumerated on
+    /// 2026-12-23: the same collections as the cable.
+    pub fn aj179_receiver() -> Vec<HidInterface> {
+        let mut r = aj179_usb();
+        for i in &mut r {
+            i.container_id = Some("{AAAAAAAA-0000-0000-0000-000000000008}".into());
+            i.product_id = 0x402D;
+            i.release = 0x0300;
+            i.product = Some("AJAZZ 2.4G 8K".into());
+        }
+        r
+    }
 }
 
 #[cfg(test)]
@@ -603,17 +673,11 @@ mod tests {
 
     #[test]
     fn mouse_receiver_is_configurable() {
-        // Same collections as the cable, a receiver's product id (HYPOTHESIS:
-        // the layout; the user's receiver was never enumerated here).
-        let receiver = || {
-            let mut r = aj179_usb();
-            for i in &mut r {
-                i.product_id = 0x5007;
-                i.product = Some("2.4G Wireless Receiver".into());
-            }
-            r
-        };
+        // The layout was confirmed on 402D only; the other product ids are
+        // assumed to share it (HYPOTHESIS).
+        let receiver = aj179_receiver;
         let r = one(receiver()).expect("recognised");
+        assert_eq!(r.model, Some(Model::Aj179Pro));
         assert_eq!(r.connection, Connection::Receiver24G);
         assert_eq!(
             r.support,
@@ -654,6 +718,18 @@ mod tests {
             one(no_channel).unwrap().support,
             Support::Unsupported { .. }
         ));
+    }
+
+    #[test]
+    fn ak33_is_recognised_but_not_configurable() {
+        let r = one(ak33_usb()).expect("recognised");
+        assert_eq!(r.model, Some(Model::Ak33Rgb));
+        assert_eq!(r.connection, Connection::UsbCable);
+        assert!(matches!(r.support, Support::Planned { .. }));
+        // The generic strings alone are not enough.
+        let mut other = ak33_usb();
+        other.retain(|i| i.usage_page != 0xFF1C);
+        assert_eq!(one(other), None);
     }
 
     #[test]
