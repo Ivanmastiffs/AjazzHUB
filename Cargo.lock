@@ -1154,7 +1154,7 @@ checksum = "e17592d60ebacc7d5e169f4663c5f84f9161cc90328abcfe8456f41e4dfcb284"
 
 [[package]]
 name = "hub-app"
-version = "1.0.3"
+version = "1.0.4"
 dependencies = [
  "anyhow",
  "eframe",
@@ -1179,7 +1179,7 @@ dependencies = [
 
 [[package]]
 name = "hub-config"
-version = "1.0.3"
+version = "1.0.4"
 dependencies = [
  "hub-protocol",
  "serde",
@@ -1190,7 +1190,7 @@ dependencies = [
 
 [[package]]
 name = "hub-core"
-version = "1.0.3"
+version = "1.0.4"
 dependencies = [
  "directories",
  "thiserror 2.0.21",
@@ -1201,7 +1201,7 @@ dependencies = [
 
 [[package]]
 name = "hub-device"
-version = "1.0.3"
+version = "1.0.4"
 dependencies = [
  "hub-hid",
  "hub-i18n",
@@ -1212,7 +1212,7 @@ dependencies = [
 
 [[package]]
 name = "hub-hid"
-version = "1.0.3"
+version = "1.0.4"
 dependencies = [
  "thiserror 2.0.21",
  "tracing",
@@ -1221,11 +1221,11 @@ dependencies = [
 
 [[package]]
 name = "hub-i18n"
-version = "1.0.3"
+version = "1.0.4"
 
 [[package]]
 name = "hub-imaging"
-version = "1.0.3"
+version = "1.0.4"
 dependencies = [
  "hub-protocol",
  "image",
@@ -1234,7 +1234,7 @@ dependencies = [
 
 [[package]]
 name = "hub-protocol"
-version = "1.0.3"
+version = "1.0.4"
 dependencies = [
  "hub-i18n",
  "serde",
