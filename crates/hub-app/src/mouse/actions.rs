@@ -248,6 +248,7 @@ pub fn editor(
                 &mut modifiers,
                 &mut usage,
                 category != current,
+                true,
             );
             if (modifiers, usage) != before {
                 *keys = join_combo(modifiers, usage);
@@ -316,6 +317,7 @@ pub fn editor(
                     &mut modifiers,
                     key,
                     false,
+                    true,
                 );
             } else {
                 *key = choice;
