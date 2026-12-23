@@ -1,0 +1,779 @@
+//! Updates: a new version of AJAZZ HUB (the repository's latest GitHub
+//! release) and new firmware of the connected devices.
+//!
+//! Both are looked for at every start and from the settings page. Requests
+//! carry nothing about the user: GitHub is asked for the latest release, the
+//! manufacturer's server for the latest firmware of a model number.
+//!
+//! The app updates itself: the release's setup is downloaded, checked
+//! against the SHA-256 GitHub publishes for it, and started with `--update`
+//! (see `setup/install.rs`) while the app closes. Firmware is only reported:
+//! AJAZZ HUB never flashes a device.
+
+use crate::http;
+use crate::ui_kit;
+use eframe::egui;
+use hub_core::VERSION;
+use hub_i18n::tr;
+use serde_json::Value;
+use std::collections::BTreeMap;
+use std::os::windows::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::time::Duration;
+
+const LATEST_RELEASE: &str = "https://api.github.com/repos/Ivanmastiffs/AjazzHUB/releases/latest";
+/// Only files of the project's own releases are ever downloaded.
+const DOWNLOADS: &str = "https://github.com/Ivanmastiffs/AjazzHUB/releases/download/";
+const RELEASES_PAGE: &str = "https://github.com/Ivanmastiffs/AjazzHUB/releases/latest";
+/// Where the original mouse app asks for the firmware (`get_fw_version`,
+/// read in AJAZZ Driver (R) 3.2.20). The keyboard's original app has an
+/// empty update address: nothing to ask for it.
+const FIRMWARE: &str = "https://api2.rongyuan.tech:3816/api/v2/get_fw_version";
+
+/// Started by the setup after an update, or after one that failed.
+const ARG_UPDATED: &str = "--updated";
+const ARG_FAILED: &str = "--update-failed";
+
+/// Waits before each automatic attempt: when Windows has just started, the
+/// network may not be up yet.
+const ATTEMPTS: [u64; 4] = [0, 20, 60, 300];
+
+const JSON_LIMIT: usize = 4 * 1024 * 1024;
+const SETUP_LIMIT: usize = 256 * 1024 * 1024;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Release {
+    pub version: String,
+    url: String,
+    size: usize,
+    sha256: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+enum App {
+    Unknown,
+    Checking,
+    Latest,
+    Available(Release),
+    /// Fraction downloaded.
+    Downloading(Release, f32),
+    /// Setup started: the app is closing.
+    Restarting,
+    Failed(String),
+}
+
+/// What the manufacturer publishes for a model.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Published {
+    Checking,
+    /// The server has no firmware for this model.
+    Nothing,
+    Version(u16),
+    Failed,
+}
+
+enum Message {
+    Release(Result<Option<Release>, String>),
+    Progress(f32),
+    Ready(Result<PathBuf, String>),
+    Firmware(u32, Published),
+}
+
+/// A connected device's firmware.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Installed {
+    pub title: &'static str,
+    /// BCD-like: `0x0301` is 3.01.
+    pub version: u16,
+    /// The model's number on the manufacturer's server, if it has one.
+    pub server_id: Option<u32>,
+}
+
+pub enum Event {
+    Info(String),
+    Error(String),
+    /// The setup is waiting for the app to close.
+    Quit,
+}
+
+pub struct Updates {
+    ctx: egui::Context,
+    dir: PathBuf,
+    icon: PathBuf,
+    tx: Sender<Message>,
+    rx: Receiver<Message>,
+    app: App,
+    published: BTreeMap<u32, Published>,
+    /// "Later" pressed: no card until the next start.
+    dismissed: bool,
+    greeting: Option<Event>,
+}
+
+impl Updates {
+    pub fn new(ctx: &egui::Context, data_dir: &Path, automatic: bool) -> Self {
+        let (tx, rx) = channel();
+        let dir = data_dir.join("update");
+        let args: Vec<String> = std::env::args().collect();
+        let greeting = if args.iter().any(|a| a == ARG_UPDATED) {
+            Some(Event::Info(tr!(
+                "AJAZZ HUB aggiornata alla versione {VERSION}",
+                "AJAZZ HUB updated to version {VERSION}"
+            )))
+        } else if args.iter().any(|a| a == ARG_FAILED) {
+            Some(Event::Error(
+                tr(
+                    "Aggiornamento non riuscito: la versione precedente è ancora installata.",
+                    "Update failed: the previous version is still installed.",
+                )
+                .into(),
+            ))
+        } else {
+            None
+        };
+        let mut updates = Self {
+            ctx: ctx.clone(),
+            dir,
+            icon: data_dir.join("notification-icon.png"),
+            tx,
+            rx,
+            app: App::Unknown,
+            published: BTreeMap::new(),
+            dismissed: false,
+            greeting,
+        };
+        updates.remove_old_download();
+        if automatic {
+            updates.check_app(true);
+        }
+        updates
+    }
+
+    /// The setup of the last update, once it has ended.
+    fn remove_old_download(&self) {
+        let dir = self.dir.clone();
+        if dir.exists() {
+            // Before any download: the button cannot be reached this early.
+            std::thread::spawn(move || {
+                for _ in 0..5 {
+                    if std::fs::remove_dir_all(&dir).is_ok() {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(400));
+                }
+            });
+        }
+    }
+
+    fn check_app(&mut self, automatic: bool) {
+        if matches!(
+            self.app,
+            App::Checking | App::Downloading(..) | App::Restarting
+        ) {
+            return;
+        }
+        self.app = App::Checking;
+        let (tx, ctx, icon) = (self.tx.clone(), self.ctx.clone(), self.icon.clone());
+        std::thread::spawn(move || {
+            let result = attempts(automatic, latest_release);
+            if automatic && let Ok(Some(release)) = &result {
+                notify(
+                    &icon,
+                    &tr!(
+                        "AJAZZ HUB {} disponibile",
+                        "AJAZZ HUB {} available",
+                        release.version
+                    ),
+                    tr(
+                        "Apri AJAZZ HUB per aggiornare.",
+                        "Open AJAZZ HUB to update.",
+                    ),
+                );
+            }
+            let _ = tx.send(Message::Release(result));
+            ctx.request_repaint();
+        });
+    }
+
+    fn check_firmware(&mut self, id: u32, automatic: bool) {
+        if self.published.get(&id) == Some(&Published::Checking) {
+            return;
+        }
+        self.published.insert(id, Published::Checking);
+        let (tx, ctx) = (self.tx.clone(), self.ctx.clone());
+        std::thread::spawn(move || {
+            let found = attempts(automatic, || published_firmware(id)).unwrap_or_else(|e| {
+                tracing::warn!(error = %e, id, "firmware check");
+                Published::Failed
+            });
+            tracing::info!(id, ?found, "firmware check");
+            let _ = tx.send(Message::Firmware(id, found));
+            ctx.request_repaint();
+        });
+    }
+
+    /// Everything again, asked by the user.
+    fn check_all(&mut self, devices: &[Installed]) {
+        self.dismissed = false;
+        self.check_app(false);
+        for id in devices.iter().filter_map(|d| d.server_id) {
+            self.check_firmware(id, false);
+        }
+    }
+
+    /// Downloads and starts the setup. A copy that was not installed by the
+    /// setup (a build of the source) opens the releases page instead.
+    fn install(&mut self, release: Release) {
+        if installed_dir().is_none() {
+            let _ = std::process::Command::new("explorer")
+                .arg(RELEASES_PAGE)
+                .spawn();
+            return;
+        }
+        self.app = App::Downloading(release.clone(), 0.0);
+        let (tx, ctx, dir) = (self.tx.clone(), self.ctx.clone(), self.dir.clone());
+        std::thread::spawn(move || {
+            let result = download(&release, &dir, |fraction| {
+                let _ = tx.send(Message::Progress(fraction));
+                ctx.request_repaint();
+            });
+            let _ = tx.send(Message::Ready(result));
+            ctx.request_repaint();
+        });
+    }
+
+    /// Follows the running checks. Firmware of a device is looked for the
+    /// first time the device is seen, when `automatic`. `notified` keeps, per
+    /// model, the firmware already announced: it is announced once.
+    pub fn poll(
+        &mut self,
+        devices: &[Installed],
+        automatic: bool,
+        notified: &mut BTreeMap<String, u16>,
+    ) -> Option<Event> {
+        if automatic {
+            for id in devices.iter().filter_map(|d| d.server_id) {
+                if !self.published.contains_key(&id) {
+                    self.check_firmware(id, true);
+                }
+            }
+        }
+        while let Ok(message) = self.rx.try_recv() {
+            match message {
+                Message::Release(Ok(Some(release))) => {
+                    tracing::info!(version = %release.version, "update available");
+                    self.app = App::Available(release);
+                }
+                Message::Release(Ok(None)) => self.app = App::Latest,
+                Message::Release(Err(e)) => {
+                    tracing::warn!(error = %e, "update check");
+                    self.app = App::Failed(
+                        tr("Controllo non riuscito", "Could not check for updates").into(),
+                    );
+                }
+                Message::Progress(fraction) => {
+                    if let App::Downloading(_, f) = &mut self.app {
+                        *f = fraction;
+                    }
+                }
+                Message::Ready(result) => {
+                    match result.and_then(|setup| start_setup(&setup)) {
+                        Ok(()) => {
+                            tracing::info!("setup started: closing to update");
+                            self.app = App::Restarting;
+                            return Some(Event::Quit);
+                        }
+                        Err(e) => {
+                            tracing::warn!(error = %e, "update");
+                            // The release stays available, to try again.
+                            if let App::Downloading(release, _) = &self.app {
+                                self.app = App::Available(release.clone());
+                            }
+                            return Some(Event::Error(tr!(
+                                "Aggiornamento non riuscito: {e}",
+                                "Update failed: {e}"
+                            )));
+                        }
+                    }
+                }
+                Message::Firmware(id, found) => {
+                    self.published.insert(id, found);
+                }
+            }
+        }
+        if automatic {
+            for d in devices {
+                if let Some(new) = self.newer(d)
+                    && notified.get(d.title) != Some(&new)
+                {
+                    notified.insert(d.title.to_owned(), new);
+                    notify(&self.icon, d.title, &firmware_text(new));
+                }
+            }
+        }
+        self.greeting.take()
+    }
+
+    /// The published firmware, when newer than the device's.
+    fn newer(&self, device: &Installed) -> Option<u16> {
+        match self.published.get(&device.server_id?)? {
+            Published::Version(v) if device.version != 0 && *v > device.version => Some(*v),
+            _ => None,
+        }
+    }
+
+    /// The settings category: automatic check, app and devices.
+    pub fn page(&mut self, ui: &mut egui::Ui, devices: &[Installed], automatic: &mut bool) {
+        ui_kit::panel(ui, |ui| {
+            ui_kit::section(ui, "", |ui| {
+                ui_kit::setting_row(
+                    ui,
+                    tr("Controllo automatico", "Automatic check"),
+                    tr(
+                        "A ogni avvio cerca nuove versioni di AJAZZ HUB e nuovi firmware delle periferiche collegate.",
+                        "At every start, looks for new versions of AJAZZ HUB and new firmware of the connected devices.",
+                    ),
+                    |ui| {
+                        ui_kit::toggle(ui, automatic);
+                    },
+                );
+                let checking = self.app == App::Checking
+                    || devices
+                        .iter()
+                        .filter_map(|d| d.server_id)
+                        .any(|id| self.published.get(&id) == Some(&Published::Checking));
+                let busy = checking || matches!(self.app, App::Downloading(..) | App::Restarting);
+                ui_kit::setting_row(
+                    ui,
+                    tr("Controlla aggiornamenti", "Check for updates"),
+                    "",
+                    |ui| {
+                        let text = if checking {
+                            tr("Controllo…", "Checking…")
+                        } else {
+                            tr("Controlla ora", "Check now")
+                        };
+                        if ui
+                            .add_enabled(!busy, egui::Button::new(text))
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                            .clicked()
+                        {
+                            self.check_all(devices);
+                        }
+                    },
+                );
+            });
+            ui_kit::section(ui, "AJAZZ HUB", |ui| {
+                ui_kit::row(ui, tr("Versione installata", "Installed version"), VERSION);
+                match self.app.clone() {
+                    App::Available(release) => {
+                        let title = tr!(
+                            "Versione {} disponibile",
+                            "Version {} available",
+                            release.version
+                        );
+                        ui_kit::setting_row(ui, &title, "", |ui| {
+                            if update_button(ui) {
+                                self.install(release);
+                            }
+                        });
+                    }
+                    other => {
+                        ui_kit::row(ui, tr("Stato", "Status"), app_text(&other));
+                    }
+                }
+            });
+            if !devices.is_empty() {
+                ui_kit::section(
+                    ui,
+                    tr("Firmware delle periferiche", "Device firmware"),
+                    |ui| {
+                        for d in devices {
+                            ui_kit::row(
+                                ui,
+                                d.title,
+                                format!("{} · {}", version_text(d.version), self.device_text(d)),
+                            );
+                        }
+                    },
+                );
+            }
+        });
+        if devices.iter().any(|d| self.newer(d).is_some()) {
+            ui_kit::note(
+                ui,
+                tr(
+                    "Il firmware si aggiorna solo con il software ufficiale del produttore.",
+                    "Firmware can only be updated with the manufacturer's official software.",
+                ),
+            );
+        }
+    }
+
+    fn device_text(&self, device: &Installed) -> String {
+        let Some(id) = device.server_id else {
+            return tr(
+                "controllo non disponibile per questo modello",
+                "check not available for this model",
+            )
+            .into();
+        };
+        if let Some(new) = self.newer(device) {
+            return tr!("{} disponibile", "{} available", version_text(new));
+        }
+        match self.published.get(&id) {
+            None => "—".into(),
+            Some(Published::Checking) => tr("controllo…", "checking…").into(),
+            Some(Published::Nothing) => {
+                tr("nessun aggiornamento pubblicato", "no update published").into()
+            }
+            Some(Published::Version(_)) => tr("aggiornato", "up to date").into(),
+            Some(Published::Failed) => tr("controllo non riuscito", "could not check").into(),
+        }
+    }
+
+    /// The card over every page while an update waits or downloads.
+    pub fn card(&mut self, ctx: &egui::Context) {
+        let (release, progress) = match &self.app {
+            App::Available(r) if !self.dismissed => (r.clone(), None),
+            App::Downloading(r, f) => (r.clone(), Some(*f)),
+            _ => return,
+        };
+        egui::Area::new(egui::Id::unique("update-card"))
+            .order(egui::Order::Foreground)
+            .anchor(egui::Align2::RIGHT_BOTTOM, [-20.0, -46.0])
+            .show(ctx, |ui| {
+                ui.set_max_width(300.0);
+                ui_kit::card(ui, |ui| {
+                    ui.label(
+                        egui::RichText::new(tr!(
+                            "AJAZZ HUB {} disponibile",
+                            "AJAZZ HUB {} available",
+                            release.version
+                        ))
+                        .color(crate::theme::palette(ui).text),
+                    );
+                    ui.add_space(10.0);
+                    match progress {
+                        Some(f) => {
+                            ui.add(egui::ProgressBar::new(f).desired_height(6.0));
+                        }
+                        None => {
+                            ui.horizontal(|ui| {
+                                if update_button(ui) {
+                                    self.install(release);
+                                }
+                                if ui
+                                    .button(tr("Più tardi", "Later"))
+                                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                    .clicked()
+                                {
+                                    self.dismissed = true;
+                                }
+                            });
+                        }
+                    }
+                });
+            });
+    }
+}
+
+fn update_button(ui: &mut egui::Ui) -> bool {
+    let button = ui_kit::primary_button(ui, tr("Aggiorna", "Update"));
+    ui.add(button)
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .clicked()
+}
+
+fn app_text(app: &App) -> String {
+    match app {
+        App::Unknown => "—".into(),
+        App::Checking => tr("Controllo…", "Checking…").into(),
+        App::Latest => tr("Aggiornata", "Up to date").into(),
+        App::Available(r) => r.version.clone(),
+        App::Downloading(_, f) => tr!("Download {:.0}%", "Downloading {:.0}%", f * 100.0),
+        App::Restarting => tr("Riavvio…", "Restarting…").into(),
+        App::Failed(e) => e.clone(),
+    }
+}
+
+/// `0x0301` as "3.01".
+fn version_text(v: u16) -> String {
+    format!("{:X}.{:02X}", v >> 8, v & 0xFF)
+}
+
+fn firmware_text(new: u16) -> String {
+    tr!(
+        "Nuovo firmware {} disponibile. Si installa con il software ufficiale.",
+        "New firmware {} available. Install it with the official software.",
+        version_text(new)
+    )
+}
+
+fn notify(icon: &Path, title: &str, message: &str) {
+    let toast = tauri_winrt_notification::Toast::new(hub_core::APP_ID)
+        .title(title)
+        .text1(message)
+        .icon(
+            icon,
+            tauri_winrt_notification::IconCrop::Square,
+            hub_core::APP_NAME,
+        );
+    if let Err(e) = toast.show() {
+        tracing::warn!(error = %e, "update notification not shown");
+    }
+}
+
+/// Runs `check`, again after a while when it fails and nobody is waiting.
+fn attempts<T>(automatic: bool, check: impl Fn() -> Result<T, String>) -> Result<T, String> {
+    let waits = if automatic { &ATTEMPTS[..] } else { &[0] };
+    let mut last = Err(String::new());
+    for wait in waits {
+        std::thread::sleep(Duration::from_secs(*wait));
+        last = check();
+        if last.is_ok() {
+            break;
+        }
+    }
+    last
+}
+
+/// The latest release when newer than this build.
+fn latest_release() -> Result<Option<Release>, String> {
+    let r = http::get(LATEST_RELEASE, JSON_LIMIT, |_| {})?;
+    if r.status != 200 {
+        return Err(format!("HTTP {}", r.status));
+    }
+    let release = parse_release(&r.body)?;
+    Ok(is_newer(&release.version, VERSION).then_some(release))
+}
+
+fn parse_release(body: &[u8]) -> Result<Release, String> {
+    let json: Value = serde_json::from_slice(body).map_err(|e| e.to_string())?;
+    let tag = json["tag_name"].as_str().ok_or("release without a tag")?;
+    let version = tag.trim_start_matches('v').to_owned();
+    parse_version(&version).ok_or("release tag is not a version")?;
+    let name = format!("AJAZZ-HUB-Setup-{version}.exe");
+    let asset = json["assets"]
+        .as_array()
+        .and_then(|a| a.iter().find(|a| a["name"].as_str() == Some(&name)))
+        .ok_or("release without the setup")?;
+    let url = asset["browser_download_url"]
+        .as_str()
+        .filter(|u| u.starts_with(DOWNLOADS))
+        .ok_or("unexpected download address")?;
+    let sha256 = asset["digest"]
+        .as_str()
+        .and_then(|d| d.strip_prefix("sha256:"))
+        .filter(|d| d.len() == 64)
+        .ok_or("setup without a checksum")?;
+    Ok(Release {
+        version,
+        url: url.to_owned(),
+        size: asset["size"].as_u64().unwrap_or(0) as usize,
+        sha256: sha256.to_ascii_lowercase(),
+    })
+}
+
+fn parse_version(v: &str) -> Option<[u32; 3]> {
+    let mut parts = v.split('.').map(|p| p.parse().ok());
+    let out = [parts.next()??, parts.next()??, parts.next()??];
+    parts.next().is_none().then_some(out)
+}
+
+fn is_newer(candidate: &str, current: &str) -> bool {
+    matches!(
+        (parse_version(candidate), parse_version(current)),
+        (Some(a), Some(b)) if a > b
+    )
+}
+
+/// Saves the setup in `dir`, only once its checksum is right.
+fn download(
+    release: &Release,
+    dir: &Path,
+    mut progress: impl FnMut(f32),
+) -> Result<PathBuf, String> {
+    let mut shown = 0.0;
+    let r = http::get(&release.url, SETUP_LIMIT, |bytes| {
+        let fraction = (bytes as f32 / release.size.max(1) as f32).min(1.0);
+        if fraction - shown > 0.01 {
+            shown = fraction;
+            progress(fraction);
+        }
+    })?;
+    if r.status != 200 {
+        return Err(format!("HTTP {}", r.status));
+    }
+    if sha256(&r.body)? != release.sha256 {
+        return Err(tr("file danneggiato", "damaged file").into());
+    }
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let path = dir.join(format!("AJAZZ-HUB-Setup-{}.exe", release.version));
+    std::fs::write(&path, &r.body).map_err(|e| e.to_string())?;
+    Ok(path)
+}
+
+fn sha256(data: &[u8]) -> Result<String, String> {
+    use windows_sys::Win32::Security::Cryptography::{BCRYPT_SHA256_ALG_HANDLE, BCryptHash};
+    let mut hash = [0u8; 32];
+    let len = u32::try_from(data.len()).map_err(|e| e.to_string())?;
+    // SAFETY: Windows' own SHA-256 provider, buffers with their exact sizes.
+    let status = unsafe {
+        BCryptHash(
+            BCRYPT_SHA256_ALG_HANDLE,
+            std::ptr::null(),
+            0,
+            data.as_ptr(),
+            len,
+            hash.as_mut_ptr(),
+            hash.len() as u32,
+        )
+    };
+    if status != 0 {
+        return Err(format!("SHA-256: {status:#x}"));
+    }
+    Ok(hash.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// This program's folder, when the setup put it there.
+fn installed_dir() -> Option<PathBuf> {
+    let dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
+    dir.join("uninstall.exe").exists().then_some(dir)
+}
+
+fn start_setup(setup: &Path) -> Result<(), String> {
+    const DETACHED_PROCESS: u32 = 0x0000_0008;
+    let dir = installed_dir().ok_or("not installed")?;
+    std::process::Command::new(setup)
+        .arg("--update")
+        .arg(dir)
+        .arg(std::process::id().to_string())
+        .creation_flags(DETACHED_PROCESS)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+fn published_firmware(id: u32) -> Result<Published, String> {
+    let r = http::post_json(FIRMWARE, &format!("{{\"dev_id\":{id}}}"), JSON_LIMIT)?;
+    parse_firmware(r.status, &r.body)
+}
+
+/// `{"code":0,"data":{"version_str":"v108_oledv104",…}}`, or an error 500
+/// "Record not found" for a model without published firmware.
+fn parse_firmware(status: u32, body: &[u8]) -> Result<Published, String> {
+    if status != 200 {
+        return if body.starts_with(b"Record not found") {
+            Ok(Published::Nothing)
+        } else {
+            Err(format!("HTTP {status}"))
+        };
+    }
+    let json: Value = serde_json::from_slice(body).map_err(|e| e.to_string())?;
+    if json["code"].as_i64() != Some(0) {
+        return Err(format!("code {}", json["code"]));
+    }
+    json["data"]["version_str"]
+        .as_str()
+        .and_then(main_version)
+        .map(Published::Version)
+        .ok_or_else(|| "firmware without a version".into())
+}
+
+/// The main chip's version, the first part: its digits read as hexadecimal,
+/// as the original app compares them.
+fn main_version(text: &str) -> Option<u16> {
+    let digits: String = text
+        .split('_')
+        .find(|p| !p.is_empty())?
+        .chars()
+        .filter(char::is_ascii_digit)
+        .collect();
+    u16::from_str_radix(&digits, 16).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn release_json(tag: &str, name: &str, url: &str, digest: &str) -> Vec<u8> {
+        serde_json::json!({
+            "tag_name": tag,
+            "assets": [{ "name": name, "browser_download_url": url, "digest": digest }],
+        })
+        .to_string()
+        .into_bytes()
+    }
+
+    #[test]
+    fn versions_compare_as_numbers() {
+        assert!(is_newer("1.10.0", "1.9.0"));
+        assert!(is_newer("2.0.0", "1.9.9"));
+        assert!(!is_newer("1.0.0", "1.0.0"));
+        assert!(!is_newer("0.9.0", "1.0.0"));
+        assert!(!is_newer("1.1", "1.0.0"));
+        assert!(!is_newer("1.1.0-beta", "1.0.0"));
+    }
+
+    #[test]
+    fn only_the_projects_setup_with_a_checksum_is_accepted() {
+        let name = "AJAZZ-HUB-Setup-1.2.0.exe";
+        let url = format!("{DOWNLOADS}v1.2.0/{name}");
+        let digest = format!("sha256:{}", "a".repeat(64));
+        let ok = parse_release(&release_json("v1.2.0", name, &url, &digest)).unwrap();
+        assert_eq!(ok.version, "1.2.0");
+        for (tag, name, url, digest) in [
+            ("v1.2.0", name, "https://example.com/x.exe", digest.as_str()),
+            ("v1.2.0", name, url.as_str(), ""),
+            ("v1.2.0", "other.exe", url.as_str(), digest.as_str()),
+            ("nightly", name, url.as_str(), digest.as_str()),
+        ] {
+            assert!(parse_release(&release_json(tag, name, url, digest)).is_err());
+        }
+    }
+
+    #[test]
+    fn sha256_of_a_known_text() {
+        assert_eq!(
+            sha256(b"abc").unwrap(),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+    }
+
+    #[test]
+    fn firmware_answers() {
+        let ok = br#"{"code":0,"data":{"version_str":"v108_oledv104"}}"#;
+        assert_eq!(parse_firmware(200, ok), Ok(Published::Version(0x0108)));
+        assert_eq!(
+            parse_firmware(500, b"Record not found"),
+            Ok(Published::Nothing)
+        );
+        assert!(parse_firmware(500, b"oops").is_err());
+        assert!(parse_firmware(200, b"{}").is_err());
+        assert!(main_version("v302").unwrap() > 0x0301);
+        assert_eq!(main_version("v"), None);
+    }
+
+    /// Asks the real servers: `cargo test -p hub-app -- --ignored online`.
+    #[test]
+    #[ignore]
+    fn online_checks_and_download() {
+        assert_eq!(published_firmware(1379), Ok(Published::Version(0x0108)));
+        assert!(matches!(
+            published_firmware(1851),
+            Ok(Published::Nothing | Published::Version(_))
+        ));
+        let r = http::get(LATEST_RELEASE, JSON_LIMIT, |_| {}).unwrap();
+        let release = parse_release(&r.body).unwrap();
+        let dir = std::env::temp_dir().join("ajazz-hub-update-test");
+        let path = download(&release, &dir, |_| {}).unwrap();
+        assert!(std::fs::read(&path).unwrap().ends_with(b"AJZHUBPK"));
+        let wrong = Release {
+            sha256: "0".repeat(64),
+            ..release
+        };
+        assert!(download(&wrong, &dir, |_| {}).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}

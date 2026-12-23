@@ -64,15 +64,17 @@ enum SettingsTab {
     General,
     Appearance,
     Notifications,
+    Updates,
     Diagnostics,
     About,
 }
 
 impl SettingsTab {
-    const ALL: [Self; 5] = [
+    const ALL: [Self; 6] = [
         Self::General,
         Self::Appearance,
         Self::Notifications,
+        Self::Updates,
         Self::Diagnostics,
         Self::About,
     ];
@@ -82,6 +84,7 @@ impl SettingsTab {
             Self::General => tr("Generali", "General"),
             Self::Appearance => tr("Aspetto", "Appearance"),
             Self::Notifications => tr("Notifiche", "Notifications"),
+            Self::Updates => tr("Aggiornamenti", "Updates"),
             Self::Diagnostics => tr("Diagnostica", "Diagnostics"),
             Self::About => tr("Informazioni", "About"),
         }
@@ -92,6 +95,7 @@ impl SettingsTab {
             Self::General => Icon::Sliders,
             Self::Appearance => Icon::Contrast,
             Self::Notifications => Icon::Bell,
+            Self::Updates => Icon::Download,
             Self::Diagnostics => Icon::Pulse,
             Self::About => Icon::Info,
         }
@@ -226,6 +230,7 @@ struct HubApp {
     activation: Option<std::sync::mpsc::Receiver<()>>,
     devices: DevicesState,
     clock_sync: crate::clock_sync::ClockSync,
+    updates: crate::updates::Updates,
     lighting: LightingPage,
     display: DisplayPage,
     configurator: ConfiguratorPage,
@@ -376,7 +381,10 @@ impl HubApp {
         });
         let devices =
             DevicesState::start(ctx, &paths.data_dir, loaded.config.battery_notifications);
+        let updates =
+            crate::updates::Updates::new(ctx, &paths.data_dir, loaded.config.check_updates);
         let mut app = Self {
+            updates,
             lighting: LightingPage::new(),
             profiles: ProfilesPage::new(
                 ProfileStore::new(paths.profiles_dir()),
@@ -542,6 +550,60 @@ impl HubApp {
         }
     }
 
+    /// Firmware of the connected devices, as far as they report it.
+    fn installed_firmware(&self) -> Vec<crate::updates::Installed> {
+        let mut out = Vec::new();
+        let keyboard = self.devices.snapshot().and_then(|s| {
+            s.recognised()
+                .filter(|d| devices::is_keyboard(d) && devices::connection_present(d))
+                .filter_map(|d| d.telemetry.as_ref()?.firmware)
+                .find(|f| f.component == hub_device::FirmwareComponent::Keyboard)
+        });
+        if let Some(f) = keyboard {
+            out.push(crate::updates::Installed {
+                title: Model::Ak820Pro.name(),
+                version: f.raw,
+                server_id: None,
+            });
+        }
+        if let Some((version, id)) = self.mouse.firmware() {
+            out.push(crate::updates::Installed {
+                title: Model::Aj179Pro.name(),
+                version,
+                server_id: Some(id),
+            });
+        }
+        out
+    }
+
+    fn poll_updates(&mut self, ctx: &egui::Context) {
+        let firmware = self.installed_firmware();
+        let before = self.config.announced_firmware.clone();
+        let event = self.updates.poll(
+            &firmware,
+            self.config.check_updates,
+            &mut self.config.announced_firmware,
+        );
+        if before != self.config.announced_firmware
+            && let Err(e) = self.store.save(&self.config)
+        {
+            tracing::warn!(error = %e, "announced firmware not saved");
+        }
+        match event {
+            Some(crate::updates::Event::Info(t)) => self.status = Some(Status::Info(t)),
+            Some(crate::updates::Event::Error(t)) => self.status = Some(Status::Error(t)),
+            Some(crate::updates::Event::Quit) => self.quit(ctx),
+            None => {}
+        }
+    }
+
+    fn quit(&mut self, ctx: &egui::Context) {
+        self.quitting = true;
+        // A hidden window does not act on Close.
+        ctx.send_viewport_cmd(ViewportCommand::Visible(true));
+        ctx.send_viewport_cmd(ViewportCommand::Close);
+    }
+
     fn save_config(&mut self) {
         match self.store.save(&self.config) {
             Ok(()) => {
@@ -580,11 +642,7 @@ impl HubApp {
             tracing::debug!(?cmd, "tray command");
             match cmd {
                 TrayCommand::Show => self.show(ctx),
-                TrayCommand::Quit => {
-                    self.quitting = true;
-                    ctx.send_viewport_cmd(ViewportCommand::Visible(true));
-                    ctx.send_viewport_cmd(ViewportCommand::Close);
-                }
+                TrayCommand::Quit => self.quit(ctx),
             }
         }
     }
@@ -770,6 +828,11 @@ impl HubApp {
                             ui_kit::toggle(ui, &mut self.config.battery_notifications);
                         });
                     }),
+                    SettingsTab::Updates => {
+                        let firmware = self.installed_firmware();
+                        self.updates
+                            .page(ui, &firmware, &mut self.config.check_updates);
+                    }
                     SettingsTab::Diagnostics => ui_kit::panel(ui, |ui| {
                         ui_kit::setting_row(ui, tr("Livello di log", "Log level"), tr("Quanti dettagli scrivere nei file di log: alzalo solo per indagare su un problema.", "How much detail to write in the log files: raise it only to look into a problem."), |ui| {
                             ui_kit::dropdown(
@@ -1032,6 +1095,7 @@ impl eframe::App for HubApp {
         if let Some(event) = self.device_settings.poll(&mut self.config) {
             self.handle_device_settings_event(event);
         }
+        self.poll_updates(ctx);
         self.handle_tray(ctx);
         self.handle_close(ctx);
     }
@@ -1261,6 +1325,10 @@ impl eframe::App for HubApp {
         }
         if let Some(flight) = self.flight {
             self.paint_flight(ui, flight, progress.unwrap_or(0.0));
+        }
+        // The settings' own category shows the same, without the card.
+        if self.page != Page::Settings {
+            self.updates.card(ui.ctx());
         }
     }
 }

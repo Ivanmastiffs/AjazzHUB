@@ -1157,6 +1157,8 @@ pub enum Icon {
     /// Diagnostics: a pulse line.
     Pulse,
     Info,
+    /// Updates: an arrow down onto a line.
+    Download,
 }
 
 /// Draws `icon` inside `rect` (designed on an 18×18 grid).
@@ -1291,6 +1293,14 @@ pub fn paint_icon(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
             painter.circle_stroke(c, 7.0 * s, stroke);
             painter.line_segment([at(9.0, 8.0), at(9.0, 12.8)], stroke);
             painter.circle_filled(at(9.0, 5.4), 1.0 * s, color);
+        }
+        Icon::Download => {
+            painter.line_segment([at(9.0, 2.5), at(9.0, 11.5)], stroke);
+            painter.add(egui::Shape::line(
+                vec![at(5.0, 7.8), at(9.0, 11.8), at(13.0, 7.8)],
+                stroke,
+            ));
+            painter.line_segment([at(3.0, 15.5), at(15.0, 15.5)], stroke);
         }
         Icon::Sliders => {
             for (y, knob) in [(4.5, 11.5), (9.0, 6.0), (13.5, 12.5)] {

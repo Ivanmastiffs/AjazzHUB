@@ -1,6 +1,6 @@
 # AJAZZ HUB
 
-A native Windows app for configuring AJAZZ keyboards and mice. It is fast, lightweight and needs no account or internet connection.
+A native Windows app for configuring AJAZZ keyboards and mice. It is fast, lightweight, needs no account and works offline.
 
 > **Unofficial project.** AJAZZ HUB is not affiliated with, endorsed or supported by AJAZZ.
 > AJAZZ, the AJAZZ logo, product names and product photographs belong to their respective owners.
@@ -37,6 +37,7 @@ I'm sharing it so other AJAZZ owners can use it too and, with your help, add sup
 - **Mouse.** Set DPI levels, polling rate, button mapping and sleep time.
 - **Device settings.** Set sleep time and clock sync, and send images to the display on devices that have one.
 - **Tray and autostart.** The app can start with Windows and stay in the notification area. It warns you when a battery runs low.
+- **Updates.** At every start the app looks for a new version and installs it with one click. It also tells you when the manufacturer publishes new firmware for a connected device (where the manufacturer offers a check; currently the AJ179 PRO). It never installs firmware.
 - **Italian and English** interface.
 
 ## Supported devices
@@ -51,6 +52,8 @@ Is your AJAZZ device missing? See [CONTRIBUTING.md](CONTRIBUTING.md). Adding a n
 ## Download
 
 Download the setup file from the [Releases](../../releases) page and run it. The installer needs no administrator rights: it installs for the current user only.
+
+From version 1.0.1 the app updates itself. If you have 1.0.0, install the latest setup once by hand; your settings are kept.
 
 ## Building from source
 
@@ -91,7 +94,14 @@ powershell -ExecutionPolicy Bypass -File installer\build-installer.ps1
 
 ## Privacy
 
-AJAZZ HUB sends no data over the network: it has no telemetry, account or update checks. Settings are stored on your PC.
+AJAZZ HUB has no telemetry and no account. Settings are stored on your PC.
+
+The only network requests are the update checks, which you can turn off in Settings → Updates:
+
+- GitHub (`api.github.com`) is asked for the latest release of this repository, and the setup is downloaded from GitHub when you press Update;
+- the manufacturer's server (`api2.rongyuan.tech`, the one the official mouse app uses) is asked for the latest firmware. The request contains only the model number.
+
+As with any internet request, these servers see your IP address.
 
 ## Trademarks and images
 
@@ -116,7 +126,7 @@ The software is provided "as is", without warranty. Changing device settings is 
 I prodotti AJAZZ mi sono sempre piaciuti: tastiere e mouse ben costruiti, belli e a un prezzo onesto. Il problema è sempre stato il software. Per me le app ufficiali erano scomode da usare, brutte e piene di bug. Così ho deciso di farla io: AJAZZ HUB è l'app che avrei voluto trovare quando ho comprato le mie periferiche AJAZZ. La condivido perché possa servire anche ad altri e perché, con l'aiuto della community, supporti sempre più periferiche.
 
 ### Cos'è
-**AJAZZ HUB** è un'app nativa per Windows per configurare tastiere e mouse AJAZZ: illuminazione, tasti, livello Fn, macro, profili, DPI, polling rate, sospensione, sincronizzazione dell'orologio e display. Le modifiche vengono applicate subito, senza tasto "Applica". L'app non ha bisogno di account né di connessione a internet.
+**AJAZZ HUB** è un'app nativa per Windows per configurare tastiere e mouse AJAZZ: illuminazione, tasti, livello Fn, macro, profili, DPI, polling rate, sospensione, sincronizzazione dell'orologio e display. Le modifiche vengono applicate subito, senza tasto "Applica". L'app non ha bisogno di account e funziona anche senza internet. A ogni avvio controlla se ci sono nuove versioni e si aggiorna con un clic; il controllo si può disattivare in Impostazioni → Aggiornamenti.
 
 **Progetto non ufficiale.** AJAZZ HUB è un progetto indipendente: **non è affiliato, approvato, sponsorizzato o supportato da AJAZZ**. AJAZZ, il logo AJAZZ, i nomi dei prodotti e le fotografie dei prodotti presenti nell'app e nel repository sono **di proprietà dei rispettivi titolari**. Sono usati solo per identificare le periferiche compatibili e non sono coperti dalla licenza del codice.
 

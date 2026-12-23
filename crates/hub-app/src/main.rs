@@ -20,6 +20,7 @@ mod device_settings;
 mod devices;
 mod display;
 mod effect_preview;
+mod http;
 mod keymaps;
 mod launcher;
 mod lighting;
@@ -32,6 +33,7 @@ mod screen;
 mod theme;
 mod tray;
 mod ui_kit;
+mod updates;
 mod veil;
 mod virtual_keyboard;
 

@@ -109,6 +109,10 @@ pub struct AppConfig {
     pub log_level: LogLevel,
     /// Windows notification when a device battery is low (20 %, then 10 %).
     pub battery_notifications: bool,
+    /// Look for new versions of AJAZZ HUB and of the devices' firmware at every start.
+    pub check_updates: bool,
+    /// Firmware already announced, by device name: each is announced once.
+    pub announced_firmware: std::collections::BTreeMap<String, u16>,
     /// Page transitions, slides and fades. Off = every change is immediate.
     pub animations: bool,
     /// Last lighting AJAZZ HUB applied successfully (the keyboard cannot be read back).
@@ -136,6 +140,8 @@ impl Default for AppConfig {
             autostart_default_applied: false,
             log_level: LogLevel::default(),
             battery_notifications: true,
+            check_updates: true,
+            announced_firmware: Default::default(),
             animations: true,
             applied_lighting: None,
             applied_sleep: None,

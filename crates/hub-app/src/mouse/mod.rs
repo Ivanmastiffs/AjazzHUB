@@ -191,6 +191,13 @@ impl Mouse {
         event
     }
 
+    /// The connected mouse's firmware and its number on the manufacturer's
+    /// server, once it has been read.
+    pub fn firmware(&self) -> Option<(u16, u32)> {
+        let state = self.state.as_ref()?;
+        Some((state.firmware, state.variant.id))
+    }
+
     /// Why the pages cannot be used: not on the cable, or the link is down.
     pub fn blocked(&self, snapshot: Option<&Snapshot>) -> Option<String> {
         if find(snapshot).is_none() {

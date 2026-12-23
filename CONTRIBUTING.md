@@ -19,8 +19,9 @@ Thanks for helping! The most useful contribution is **support for another AJAZZ 
 2. **Protocol** in `crates/hub-protocol`. Reuse an existing family if the device speaks the same protocol: `session.rs`/`ops` for the AK820 Pro family, `mouse.rs` for RongYuan PAN1080 mice, `dongle.rs` for 2.4 GHz receivers. Otherwise add a module. Cover encoders and decoders with unit tests built from real captured reports.
 3. **Registry** in `crates/hub-device/src/registry.rs`. Add the `Model` variant and a rule that maps VID/PID/interface to the model and connection. Add a test.
 4. **Configurator** in `crates/hub-app/src/configurator`. Add a layout file with the key/button hotspots on the product photo, like `ak820_pro.rs` or `aj179_pro.rs`. Put the photos in `crates/hub-app/assets/official/<model>/` and list them in NOTICE.
-5. **Pages.** Shared pages (Macro, Profiles, Device settings) keep the same sidebar position on every device.
-6. **Check** before opening a pull request:
+5. **Firmware check** (optional). If the official app asks a server for the latest firmware, add the model to `installed_firmware` in `crates/hub-app/src/app.rs` and its server to `updates.rs`. Only report new firmware, never install it.
+6. **Pages.** Shared pages (Macro, Profiles, Device settings) keep the same sidebar position on every device.
+7. **Check** before opening a pull request:
 
    ```powershell
    cargo fmt --all
@@ -28,7 +29,15 @@ Thanks for helping! The most useful contribution is **support for another AJAZZ 
    cargo test --workspace --release
    ```
 
-7. In the pull request, list **what you tested on real hardware** and on which connection.
+8. In the pull request, list **what you tested on real hardware** and on which connection.
+
+## Releasing (maintainer)
+
+Merged changes reach users only with a new release:
+
+1. Raise `version` in `Cargo.toml`.
+2. Run `installer\build-installer.ps1`.
+3. Publish a GitHub release tagged `v<version>` with `AJAZZ-HUB-Setup-<version>.exe` attached. Keep both names exactly like this: the app looks for them.
 
 ## Reporting a bug or requesting a device
 

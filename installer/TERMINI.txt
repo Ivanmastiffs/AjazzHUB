@@ -15,7 +15,7 @@ AJAZZ HUB invia comandi alla periferica per cambiarne la configurazione. I coman
 Il programma è fornito "così com'è", senza garanzie di alcun tipo, esplicite o implicite, comprese quelle di commerciabilità, idoneità a uno scopo particolare e assenza di difetti. In nessun caso gli autori sono responsabili di danni, diretti o indiretti, alla periferica, al computer o ai dati, derivanti dall'uso o dall'impossibilità di usare il programma, nei limiti consentiti dalla legge.
 
 5. Dati
-AJAZZ HUB non invia dati in rete. Impostazioni, profili e immagini restano sul tuo computer, nelle cartelle %APPDATA%\AjazzHub e %LOCALAPPDATA%\AjazzHub.
+AJAZZ HUB non raccoglie dati e non ha telemetria. A ogni avvio si collega a GitHub per cercare nuove versioni e al server del produttore per cercare nuovi firmware, inviando solo il numero di modello della periferica; questi server vedono l'indirizzo IP, come per ogni connessione. Il controllo si disattiva in Impostazioni > Aggiornamenti. Impostazioni, profili e immagini restano sul tuo computer, nelle cartelle %APPDATA%\AjazzHub e %LOCALAPPDATA%\AjazzHub.
 
 6. Installazione
 L'installazione rimuove completamente le versioni precedenti di AJAZZ HUB (programma, collegamenti e voce in Impostazioni > App) prima di installare questa. Le tue impostazioni e i tuoi profili vengono conservati. La disinstallazione rimuove tutto, impostazioni e profili compresi.

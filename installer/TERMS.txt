@@ -15,7 +15,7 @@ AJAZZ HUB sends commands to the device to change its configuration. The commands
 The program is provided "as is", without warranties of any kind, express or implied, including those of merchantability, fitness for a particular purpose and absence of defects. In no event shall the authors be liable for any damage, direct or indirect, to the device, the computer or data, arising from the use of or inability to use the program, to the extent permitted by law.
 
 5. Data
-AJAZZ HUB sends no data over the network. Settings, profiles and pictures stay on your computer, in the folders %APPDATA%\AjazzHub and %LOCALAPPDATA%\AjazzHub.
+AJAZZ HUB collects no data and has no telemetry. At every start it connects to GitHub to look for new versions and to the manufacturer's server to look for new firmware, sending only the device's model number; these servers see your IP address, as with any connection. The check can be turned off in Settings > Updates. Settings, profiles and pictures stay on your computer, in the folders %APPDATA%\AjazzHub and %LOCALAPPDATA%\AjazzHub.
 
 6. Installation
 Installation completely removes earlier versions of AJAZZ HUB (program, shortcuts and entry in Settings > Apps) before installing this one. Your settings and profiles are kept. Uninstalling removes everything, settings and profiles included.

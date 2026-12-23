@@ -354,6 +354,107 @@ fn install_steps(image: &Image, options: Options, shared: &Shared) -> Result<(),
     Ok(())
 }
 
+/// Replaces the app in `dir` with the one in this setup, once the app's
+/// process has ended, and starts it again. Asked by the app itself: folder,
+/// shortcuts, settings and start with Windows stay as they are. When it
+/// fails the previous version is put back and started.
+pub fn update(dir: &Path, app: u32) {
+    if !dir.join(APP_EXE).exists() {
+        return;
+    }
+    wait_for_exit(app);
+    let argument = match update_files(dir) {
+        Ok(size) => {
+            if previous_location().is_some_and(|p| p == dir) {
+                let _ = reg_set("DisplayVersion", "REG_SZ", env!("CARGO_PKG_VERSION"));
+                let _ = reg_set("EstimatedSize", "REG_DWORD", &(size / 1024).to_string());
+            }
+            "--updated"
+        }
+        Err(_) => "--update-failed",
+    };
+    let _ = Command::new(dir.join(APP_EXE))
+        .arg(argument)
+        .current_dir(dir)
+        .creation_flags(DETACHED_PROCESS)
+        .spawn();
+}
+
+/// The app closes on its own right after starting the setup; it is ended
+/// if it has not after a while.
+fn wait_for_exit(pid: u32) {
+    use windows_sys::Win32::Foundation::{CloseHandle, WAIT_TIMEOUT};
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject,
+    };
+    // SAFETY: plain Win32 calls; the handle is closed before returning.
+    unsafe {
+        let process = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid);
+        if process.is_null() {
+            return; // already gone
+        }
+        if WaitForSingleObject(process, 15_000) == WAIT_TIMEOUT {
+            let _ = quiet("taskkill")
+                .args(["/PID", &pid.to_string(), "/F"])
+                .status();
+            WaitForSingleObject(process, 5_000);
+        }
+        CloseHandle(process);
+    }
+}
+
+/// The new app and uninstaller in place of the old ones. Returns their size.
+fn update_files(dir: &Path) -> Result<usize, String> {
+    let image = Image::read()?;
+    let (packed, raw_len) = image.payload.as_ref().ok_or(damaged())?;
+    let app = miniz_oxide::inflate::decompress_to_vec_with_limit(packed, raw_len + 1)
+        .map_err(|_| damaged().to_owned())?;
+    if app.len() != *raw_len {
+        return Err(damaged().to_owned());
+    }
+    swap_file(&dir.join(APP_EXE), &app)?;
+    // The old uninstaller works too: not a reason to give the update up.
+    let _ = swap_file(&dir.join(UNINSTALLER), &image.program);
+    Ok(image.installed_size())
+}
+
+/// Replaces `path`: the new file is written whole next to it first, and the
+/// old one comes back if the new one cannot take its place.
+fn swap_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    use std::io::Write;
+    let name = path.display().to_string();
+    let new = path.with_extension("new");
+    let old = path.with_extension("old");
+    let written = fs::File::create(&new).and_then(|mut f| {
+        f.write_all(bytes)?;
+        f.sync_all()
+    });
+    if let Err(e) = written {
+        let _ = fs::remove_file(&new);
+        return Err(cannot_write(&name, &e));
+    }
+    let _ = fs::remove_file(&old);
+    let mut moved = fs::rename(path, &old);
+    for _ in 0..10 {
+        if moved.is_ok() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(300));
+        moved = fs::rename(path, &old);
+    }
+    if let Err(e) = moved {
+        let _ = fs::remove_file(&new);
+        return Err(cannot_write(&name, &e));
+    }
+    if let Err(e) = fs::rename(&new, path) {
+        let _ = fs::rename(&old, path);
+        let _ = fs::remove_file(&new);
+        return Err(cannot_write(&name, &e));
+    }
+    let _ = fs::remove_file(&old);
+    Ok(())
+}
+
 fn damaged() -> &'static str {
     tr(
         "Pacchetto di installazione danneggiato.",
@@ -518,4 +619,26 @@ pub fn delete_self_later() {
         ])
         .creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS)
         .spawn();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn swapped_files_leave_nothing_behind_and_survive_a_failure() {
+        let dir = std::env::temp_dir().join(format!("ajazz-hub-swap-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let exe = dir.join(APP_EXE);
+        fs::write(&exe, b"old").unwrap();
+        swap_file(&exe, b"new").unwrap();
+        assert_eq!(fs::read(&exe).unwrap(), b"new");
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+
+        // The new file cannot be written: the installed one stays.
+        fs::create_dir(exe.with_extension("new")).unwrap();
+        assert!(swap_file(&exe, b"newer").is_err());
+        assert_eq!(fs::read(&exe).unwrap(), b"new");
+        fs::remove_dir_all(&dir).unwrap();
+    }
 }

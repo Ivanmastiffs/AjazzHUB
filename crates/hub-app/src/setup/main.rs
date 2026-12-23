@@ -2,7 +2,9 @@
 //! steps on the left, the terms to accept, a progress bar and nothing else.
 //!
 //! `ajazz-hub-setup.exe` installs (the app is appended to it, see
-//! [`install`]); `uninstall.exe --uninstall` removes everything.
+//! [`install`]); `uninstall.exe --uninstall` removes everything. The app
+//! updates itself with `ajazz-hub-setup.exe --update <folder> <process>`:
+//! no window, no questions.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 // brand.rs and theme.rs are shared with the app, which uses more of them.
@@ -31,6 +33,14 @@ const TERMS_EN: &str = include_str!("../../../../installer/TERMS.txt");
 const STORAGE_NAME: &str = "AJAZZ HUB Setup";
 
 fn main() -> eframe::Result {
+    let args: Vec<_> = std::env::args_os().collect();
+    if args.get(1).is_some_and(|a| a == "--update") {
+        let pid = args.get(3).and_then(|p| p.to_str()?.parse().ok());
+        if let (Some(dir), Some(pid)) = (args.get(2), pid) {
+            install::update(std::path::Path::new(dir), pid);
+        }
+        return Ok(());
+    }
     let uninstall = std::env::args().any(|a| a == "--uninstall");
     if uninstall && install::relaunch_from_temp() {
         return Ok(());
