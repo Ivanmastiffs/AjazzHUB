@@ -228,13 +228,15 @@ pub fn size(width: f32, max_height: f32) -> Option<(f32, f32)> {
 /// Draws the keyboard centred in `rect` with key unit `unit`. `target` is
 /// the selected key's current target (modifiers, usage), if it sends a key;
 /// `enabled` is false when no remappable key is selected. Returns the new
-/// target when the user picks one.
+/// target when the user picks one. Without `combos` there are no modifiers
+/// to add.
 pub fn show(
     ui: &mut egui::Ui,
     rect: Rect,
     unit: f32,
     target: Option<(u8, u8)>,
     enabled: bool,
+    combos: bool,
 ) -> Option<(u8, u8)> {
     let p = palette(ui);
     let (mut modifiers, usage) = target.unwrap_or((0, 0));
@@ -255,7 +257,7 @@ pub fn show(
             .layout(egui::Layout::left_to_right(egui::Align::Center)),
     );
     let held = modifiers.count_ones();
-    for (mask, label) in MODIFIERS {
+    for (mask, label) in MODIFIERS.into_iter().filter(|_| combos) {
         let on = modifiers & mask != 0;
         let can = target.is_some() && (on || held < MAX_MODIFIERS);
         if bar_ui

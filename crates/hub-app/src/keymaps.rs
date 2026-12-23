@@ -406,7 +406,7 @@ impl KeymapEditor {
         match &mut new_action {
             KeyAction::Key { modifiers, usage } => {
                 let just_chosen = Category::of(action) != Category::Key;
-                key_capture(ui, key.id, modifiers, usage, just_chosen);
+                key_capture(ui, key.id, modifiers, usage, just_chosen, true);
             }
             KeyAction::Mouse { button } => {
                 ui.label(tr("Pulsante", "Button"));
@@ -660,12 +660,14 @@ struct CaptureState {
 /// press a key or a combination; a modifier pressed and released alone is
 /// taken as that key. Every key event goes to the box while it has focus, so
 /// Space, Enter, Tab and Esc are captured instead of acting on the window.
+/// Without `combos` only one key is taken.
 pub(crate) fn key_capture(
     ui: &mut egui::Ui,
     salt: &str,
     modifiers: &mut u8,
     usage: &mut u8,
     focus: bool,
+    combos: bool,
 ) {
     let p = crate::theme::palette(ui);
     let id = ui.make_persistent_id(("key-capture", salt));
@@ -738,7 +740,7 @@ pub(crate) fn key_capture(
             }
         });
         if let Some((bits, u)) = done {
-            *modifiers = clamp_modifiers(bits);
+            *modifiers = if combos { clamp_modifiers(bits) } else { 0 };
             *usage = u;
             ui.memory_mut(|m| m.surrender_focus(id));
             ui.data_mut(|d| d.remove::<CaptureState>(id));
@@ -758,10 +760,14 @@ pub(crate) fn key_capture(
     painter.rect(rect, 6.0, p.surface, stroke, egui::StrokeKind::Inside);
     let (text, color) = if focused {
         (
-            tr(
-                "Premi un tasto o una combinazione…",
-                "Press a key or a combination…",
-            )
+            if combos {
+                tr(
+                    "Premi un tasto o una combinazione…",
+                    "Press a key or a combination…",
+                )
+            } else {
+                tr("Premi un tasto…", "Press a key…")
+            }
             .to_owned(),
             p.text_muted,
         )

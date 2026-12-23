@@ -154,18 +154,24 @@ fn entries(snapshot: &Snapshot) -> Vec<Entry> {
     out
 }
 
+/// Names of the devices announced as coming; none now.
+const COMING: &[&str] = &[];
+
 /// Devices not supported yet, after the connected ones; one that is
 /// connected already has its own entry.
 fn coming_entries(connected: &[Entry]) -> Vec<Entry> {
-    let mut out = vec![Entry {
-        title: "AJAZZ AK33".to_owned(),
-        connection: String::new(),
-        // Never used for a coming device.
-        link: Connection::Other,
-        battery: None,
-        profile: None,
-        coming: true,
-    }];
+    let mut out: Vec<Entry> = COMING
+        .iter()
+        .map(|title| Entry {
+            title: (*title).to_owned(),
+            connection: String::new(),
+            // Never used for a coming device.
+            link: Connection::Other,
+            battery: None,
+            profile: None,
+            coming: true,
+        })
+        .collect();
     out.retain(|c| !connected.iter().any(|e| e.title.starts_with(&c.title)));
     out
 }
