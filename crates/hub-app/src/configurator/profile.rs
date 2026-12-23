@@ -150,6 +150,7 @@ const ELEMENT_EN: &[(&str, &str)] = &[
     ("Alt sinistro", "Left Alt"),
     ("Alt destro", "Right Alt"),
     ("Barra spaziatrice", "Space bar"),
+    ("Fine", "End"),
     ("Pulsante sinistro", "Left button"),
     ("Pulsante destro", "Right button"),
     ("Rotella su", "Wheel up"),

@@ -5,10 +5,12 @@
 //!
 //! - `profile`    — data model (photo, elements, normalised hotspots);
 //! - `ak820_pro`  — the AK820 Pro description, measured on the official photo;
+//! - `ak33_rgb`   — the AK33 RGB, on the picture of its original software;
 //! - `photo_view` — reusable photo widget (fit, hover, selection, zoom);
 //! - `layout`     — page layout shared with the Luci page.
 
 pub mod aj179_pro;
+pub mod ak33_rgb;
 pub mod ak820_pro;
 pub mod layout;
 pub mod photo_view;
@@ -37,8 +39,8 @@ pub fn set_color(model: hub_device::Model, color: &str) {
     }
 }
 
-pub fn profiles() -> [&'static DeviceProfile; 2] {
-    [&ak820_pro::PROFILE, &aj179_pro::PROFILE]
+pub fn profiles() -> [&'static DeviceProfile; 3] {
+    [&ak820_pro::PROFILE, &aj179_pro::PROFILE, &ak33_rgb::PROFILE]
 }
 
 pub fn profile_for(model: Model) -> Option<&'static DeviceProfile> {
@@ -251,7 +253,7 @@ impl ConfiguratorPage {
                 _ => None,
             });
             if let Some((modifiers, usage)) =
-                virtual_keyboard::show(ui, rect, unit, target, key.is_some())
+                virtual_keyboard::show(ui, rect, unit, target, key.is_some(), true)
                 && let Some(id) = key
             {
                 self.keymaps.set_key_target(id, modifiers, usage);
@@ -436,7 +438,9 @@ mod color_tests {
                     );
                 }
             }
-            profile::set_color(&p.photo, p.photo.colors[0].id);
+            if let Some(first) = p.photo.colors.first() {
+                profile::set_color(&p.photo, first.id);
+            }
         }
     }
 }
