@@ -14,6 +14,9 @@ pub const AJAZZ_APP_EXECUTABLES: &[&str] = &["DeviceDriver.exe"];
 /// its HID service talks to the mouse while it runs.
 pub const AJAZZ_MOUSE_APP_EXECUTABLES: &[&str] = &["AJAZZ Driver (R).exe"];
 
+/// Executable of the original AK33 RGB app.
+pub const AJAZZ_AK33_APP_EXECUTABLES: &[&str] = &["AJAZZ AK33 Driver.exe"];
+
 /// Version number from the HID descriptor (`bcdDevice` / product version).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FirmwareVersion {

@@ -17,12 +17,15 @@ pub const MOUSE_USAGE: u16 = 0x0002;
 /// Usage of the AJ179 PRO event collection (input reports, same usage page).
 pub const MOUSE_EVENT_USAGE: u16 = 0x0001;
 
+/// Command collection of the AK33 RGB (output and input reports).
+pub const AK33_USAGE_PAGE: u16 = 0xFF1C;
+pub const AK33_USAGE: u16 = 0x0092;
+
 /// AJAZZ product model.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Model {
     Ak820Pro,
     Aj179Pro,
-    /// Recognised only: its protocol is not implemented.
     Ak33Rgb,
 }
 
@@ -78,6 +81,9 @@ pub enum ProtocolFamily {
     /// RongYuan PAN1080 mouse: 65-byte feature reports on usage page
     /// `0xFFFF` usage 2, interface 2 (`hub_protocol::mouse`).
     Pan1080Mouse,
+    /// AK33 RGB: 64-byte output/input reports with ID `04` on usage page
+    /// `0xFF1C` usage `0x92` (`hub_protocol::ak33`).
+    SonixReport04,
 }
 
 /// What AJAZZ HUB can do with a recognised device.
@@ -135,6 +141,12 @@ impl Support {
             } => tr(
                 "Canale comandi trovato. Scrittura disponibile per tasti, DPI, macro e prestazioni.",
                 "Command channel found. Writing available for buttons, DPI, macros and performance.",
+            ),
+            Support::Configurable {
+                family: ProtocolFamily::SonixReport04,
+            } => tr(
+                "Canale comandi trovato. Scrittura disponibile per luci, tasti e profili.",
+                "Command channel found. Writing available for lighting, keys and profiles.",
             ),
             Support::ReadOnly { reason }
             | Support::Planned { reason }
@@ -274,8 +286,8 @@ pub fn recognize(dev: &PhysicalDevice) -> Option<Recognition> {
             if dev.bus == Bus::Usb
                 && dev.product_is("USB DEVICE")
                 && dev.interfaces.iter().any(|i| {
-                    i.usage_page == 0xFF1C
-                        && i.usage == 0x0092
+                    i.usage_page == AK33_USAGE_PAGE
+                        && i.usage == AK33_USAGE
                         && i.input_len == 64
                         && i.output_len == 64
                 }) =>
@@ -283,11 +295,8 @@ pub fn recognize(dev: &PhysicalDevice) -> Option<Recognition> {
             Some(rec(
                 Model::Ak33Rgb,
                 Connection::UsbCable,
-                Support::Planned {
-                    reason: tr(
-                        "Periferica riconosciuta: il suo protocollo non è ancora implementato.",
-                        "Device recognised: its protocol is not implemented yet.",
-                    ),
+                Support::Configurable {
+                    family: ProtocolFamily::SonixReport04,
                 },
                 "ak33rgb.usb",
             ))
@@ -721,11 +730,18 @@ mod tests {
     }
 
     #[test]
-    fn ak33_is_recognised_but_not_configurable() {
+    fn ak33_cable_is_configurable() {
         let r = one(ak33_usb()).expect("recognised");
         assert_eq!(r.model, Some(Model::Ak33Rgb));
         assert_eq!(r.connection, Connection::UsbCable);
-        assert!(matches!(r.support, Support::Planned { .. }));
+        assert_eq!(
+            r.support,
+            Support::Configurable {
+                family: ProtocolFamily::SonixReport04
+            }
+        );
+        // The AK820 Pro's operations are not for it.
+        assert!(!r.support.configures_keyboard());
         // The generic strings alone are not enough.
         let mut other = ak33_usb();
         other.retain(|i| i.usage_page != 0xFF1C);
