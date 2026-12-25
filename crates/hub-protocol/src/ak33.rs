@@ -433,14 +433,21 @@ impl Effect {
         matches!(self.number(), 1..=3 | 12 | 18)
     }
 
-    /// Choice between one colour and many.
+    /// Choice between one colour and many. The original does not show it for
+    /// [`Self::SideToSide`], but the keyboard follows it there too and ignores
+    /// the colour when it is on many (seen on the hardware, 2026-12-25).
     pub fn has_multicolour(self) -> bool {
-        matches!(self.number(), 1..=3 | 5 | 7..=9 | 13..=15)
+        matches!(self.number(), 1..=3 | 5 | 7..=9 | 13..=16)
     }
 
     /// Takes a colour (with [`Self::has_multicolour`], when it is off).
     pub fn has_colour(self) -> bool {
-        self.has_multicolour() || matches!(self, Self::Static | Self::SideToSide)
+        self.has_multicolour() || self == Self::Static
+    }
+
+    /// Dark until a key is pressed (seen on the hardware, 2026-12-25).
+    pub fn answers_to_keys(self) -> bool {
+        matches!(self, Self::Footprints | Self::Ripples | Self::Rush)
     }
 
     pub fn has_team(self) -> bool {
