@@ -394,27 +394,29 @@ impl Effect {
         Self::ALL.get(usize::from(n).checked_sub(1)?).copied()
     }
 
-    /// The original has Chinese names only: these are translations.
+    /// Named after what the keyboard shows (recorded on the hardware,
+    /// 2026-12-25), each language in its own words. The original has poetic
+    /// Chinese names only, which do not say what an effect does.
     pub fn name(self) -> &'static str {
         match self {
-            Self::Drift => tr("Seguire la corrente", "Go with the flow"),
-            Self::Clouds => tr("Nuvole colorate", "Colourful clouds"),
-            Self::Winding => tr("Sentiero tortuoso", "Winding path"),
-            Self::Judgement => tr("Giudizio della luce", "Judgement of light"),
+            Self::Drift => tr("Onda arcobaleno", "Rainbow wave"),
+            Self::Clouds => tr("Onda lenta", "Slow wave"),
+            Self::Winding => tr("Girandola", "Pinwheel"),
+            Self::Judgement => tr("Cambio colore", "Colour cycle"),
             Self::Breathing => tr("Respiro", "Breathing"),
-            Self::Static => tr("Fisso", "Static"),
-            Self::Footprints => tr("Orme nella neve", "Footprints in the snow"),
-            Self::Ripples => tr("Increspature", "Ripples"),
-            Self::Rush => tr("Corsa", "Rush"),
-            Self::Snow => tr("Neve di primavera", "Spring snow"),
-            Self::Blossom => tr("Fioritura", "Blossom"),
-            Self::Meteors => tr("Stelle cadenti", "Shooting stars"),
-            Self::Wings => tr("Ali spiegate", "Spread wings"),
-            Self::BuildUp => tr("Accumulo", "Build-up"),
-            Self::Digital => tr("Era digitale", "Digital age"),
-            Self::SideToSide => tr("Da lato a lato", "Side to side"),
-            Self::Unity => tr("Unità", "Unity"),
-            Self::Passion => tr("Velocità e passione", "Speed and passion"),
+            Self::Static => tr("Colore fisso", "Solid colour"),
+            Self::Footprints => tr("Tasto premuto", "Single key"),
+            Self::Ripples => tr("Onda dal tasto", "Key ripple"),
+            Self::Rush => tr("Fila del tasto", "Key row"),
+            Self::Snow => tr("Colori casuali", "Random colours"),
+            Self::Blossom => tr("Mosaico", "Mosaic"),
+            Self::Meteors => tr("Arcobaleno che sale", "Rising rainbow"),
+            Self::Wings => tr("Onde su e giù", "Up and down waves"),
+            Self::BuildUp => tr("Esplosione", "Burst"),
+            Self::Digital => tr("Pioggia di luci", "Light rain"),
+            Self::SideToSide => tr("Avanti e indietro", "Back and forth"),
+            Self::Unity => tr("Colore di squadra", "Team colour"),
+            Self::Passion => tr("Anelli arcobaleno", "Rainbow rings"),
             Self::Off => tr("Spento", "Off"),
             Self::PerKey => tr("Colori per tasto", "Per-key colours"),
         }
@@ -793,6 +795,12 @@ mod tests {
             slots[8 + i] = Action::Key(k.usage).entry();
         }
         KeyMap(slots)
+    }
+
+    #[test]
+    fn every_effect_has_its_own_name() {
+        let names: std::collections::HashSet<_> = Effect::ALL.map(Effect::name).into();
+        assert_eq!(names.len(), Effect::ALL.len());
     }
 
     #[test]
