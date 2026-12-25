@@ -1,14 +1,17 @@
-//! AJAZZ AK33 RGB (82 keys, ANSI) on the picture of the keyboard in the
-//! original "AJAZZ AK33 RGB Keyboard Driver" (`main_normal.jpg`), cut out
-//! of its window, on white, at twice the size.
+//! AJAZZ AK33 RGB (82 keys, ANSI), on a drawing of it in each colour, on white.
 //!
-//! That picture shows the version with one wide Delete; the 82-key one has
-//! Fn and Del in its place, so those two keycaps were redrawn from F12's.
+//! The picture in the original "AJAZZ AK33 RGB Keyboard Driver"
+//! (`main_normal.jpg`, kept for reference) shows a version with a double-width
+//! Esc and Delete, no Fn and other legends. The drawings follow a photo of a
+//! real 82-key one: Esc and Del one and a half keys wide with F1 to Fn between
+//! them (F1 above Q), and the legends printed on its keys.
 //!
-//! The key rectangles are those of the original's `Main.ini`, in the pixels
-//! of its window; [`px`] moves them onto the picture here.
+//! The other key rectangles are those of the original's `Main.ini`, in the
+//! pixels of its window; [`px`] moves them onto the picture here.
 
-use super::profile::{DeviceProfile, Element, ElementKind, NormRect, PhotoAsset, Shape};
+use super::profile::{
+    ColorVariant, DeviceProfile, Element, ElementKind, NormRect, PhotoAsset, Shape,
+};
 use hub_device::Model;
 use std::sync::LazyLock;
 
@@ -23,21 +26,21 @@ const KEY_HEIGHT: f32 = 45.0;
 #[rustfmt::skip]
 const KEYS: [KeySpec; 82] = [
     // Function row
-    ("Esc", "Esc", 100.0, 150.0, 93.0),
-    ("F1", "F1", 196.0, 150.0, 45.0),
-    ("F2", "F2", 244.0, 150.0, 45.0),
-    ("F3", "F3", 292.0, 150.0, 45.0),
-    ("F4", "F4", 339.0, 150.0, 45.0),
-    ("F5", "F5", 387.0, 150.0, 45.0),
-    ("F6", "F6", 435.0, 150.0, 45.0),
-    ("F7", "F7", 483.0, 150.0, 45.0),
-    ("F8", "F8", 530.0, 150.0, 45.0),
-    ("F9", "F9", 578.0, 150.0, 45.0),
-    ("F10", "F10", 626.0, 150.0, 45.0),
-    ("F11", "F11", 673.0, 150.0, 45.0),
-    ("F12", "F12", 721.0, 150.0, 45.0),
-    ("Fn", "Fn", 769.0, 150.0, 45.0),
-    ("Delete", "Delete", 817.0, 150.0, 45.0),
+    ("Esc", "Esc", 100.0, 150.0, 69.0),
+    ("F1", "F1", 172.0, 150.0, 45.0),
+    ("F2", "F2", 220.0, 150.0, 45.0),
+    ("F3", "F3", 268.0, 150.0, 45.0),
+    ("F4", "F4", 316.0, 150.0, 45.0),
+    ("F5", "F5", 363.0, 150.0, 45.0),
+    ("F6", "F6", 411.0, 150.0, 45.0),
+    ("F7", "F7", 459.0, 150.0, 45.0),
+    ("F8", "F8", 507.0, 150.0, 45.0),
+    ("F9", "F9", 554.0, 150.0, 45.0),
+    ("F10", "F10", 602.0, 150.0, 45.0),
+    ("F11", "F11", 650.0, 150.0, 45.0),
+    ("F12", "F12", 698.0, 150.0, 45.0),
+    ("Fn", "Fn", 745.0, 150.0, 45.0),
+    ("Delete", "Delete", 793.0, 150.0, 69.0),
     // Number row
     ("Backquote", "` ~", 100.0, 198.0, 45.0),
     ("1", "1 !", 148.0, 198.0, 45.0),
@@ -121,18 +124,42 @@ fn px(x0: f32, y0: f32, x1: f32, y1: f32) -> NormRect {
     NormRect::from_px(SIZE, x(x0), y(y0), x(x1), y(y1))
 }
 
+/// The case in both pictures, pixels.
+const BODY: [u32; 4] = [28, 28, 1592, 632];
+
+/// Each was drawn after a photo of a real one with a cable: same layout, some
+/// legends differ. Only the black one was tested with this software.
+static COLORS: [ColorVariant; 2] = [
+    ColorVariant {
+        id: "black",
+        name: "Nero",
+        swatch: [0x2A, 0x2A, 0x2C],
+        file_name: "main_black.jpg",
+        bytes: include_bytes!("../../assets/official/ak33-rgb/main_black.jpg"),
+        body: BODY,
+    },
+    ColorVariant {
+        id: "white",
+        name: "Bianco",
+        swatch: [0xF2, 0xF2, 0xF2],
+        file_name: "main_white.jpg",
+        bytes: include_bytes!("../../assets/official/ak33-rgb/main_white.jpg"),
+        body: BODY,
+    },
+];
+
 pub static PROFILE: LazyLock<DeviceProfile> = LazyLock::new(|| DeviceProfile {
     model: Model::Ak33Rgb,
     name: "AJAZZ AK33 RGB",
     variant: "ANSI",
     photo: PhotoAsset {
         id: "ak33-rgb-top",
-        file_name: "main_normal.jpg",
-        bytes: include_bytes!("../../assets/official/ak33-rgb/main_normal.jpg"),
+        file_name: "main_black.jpg",
+        bytes: include_bytes!("../../assets/official/ak33-rgb/main_black.jpg"),
         size: SIZE,
         body_radius: Some(22.0),
         crop: NormRect::from_px(SIZE, 24.0, 24.0, 1596.0, 636.0),
-        colors: &[],
+        colors: &COLORS,
     },
     elements: KEYS
         .iter()
@@ -178,20 +205,27 @@ mod tests {
         }
     }
 
-    /// The configurator and the home screen show the same part of the photo.
+    /// The configurator and the home screen show the same part of the picture,
+    /// in both colours.
     #[test]
     fn crop_matches_the_home_cutout() {
         let photo = &PROFILE.photo;
-        let mut full = image::load_from_memory(photo.bytes).unwrap().to_rgba8();
-        assert_eq!([full.width(), full.height()], photo.size);
-        let (cut, [x, y]) =
-            crate::configurator::photo_view::cutout(&mut full, photo.body_radius).unwrap();
         let [pw, ph] = photo.size.map(|v| v as f32);
         let c = photo.crop;
         let edges = [c.x0 * pw, c.y0 * ph, c.x1 * pw, c.y1 * ph];
-        let want = [x, y, x + cut.width(), y + cut.height()].map(|v| v as f32);
-        for (got, want) in edges.iter().zip(want) {
-            assert!((got - want).abs() < 0.5, "crop {edges:?}, cutout {want:?}");
+        for color in photo.colors {
+            let mut full = image::load_from_memory(color.bytes).unwrap().to_rgba8();
+            assert_eq!([full.width(), full.height()], photo.size);
+            let (cut, [x, y]) =
+                crate::configurator::photo_view::cutout(&mut full, photo.body_radius).unwrap();
+            let want = [x, y, x + cut.width(), y + cut.height()].map(|v| v as f32);
+            for (got, side) in edges.iter().zip(want) {
+                assert!(
+                    (got - side).abs() < 0.5,
+                    "{}: crop {edges:?}, cutout {want:?}",
+                    color.id
+                );
+            }
         }
     }
 }

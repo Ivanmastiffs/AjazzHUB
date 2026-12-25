@@ -58,7 +58,7 @@ impl EffectPreview {
     /// Light of key `id` at `t` seconds, at full brightness: the colour with
     /// its alpha as intensity. `None` when the key is dark.
     pub fn light(&self, effect: &LightingEffect, id: &str, t: f32) -> Option<Color32> {
-        let (intensity, hue) = self.key_sample(effect, id, t)?;
+        let (intensity, hue) = self.sample(effect, *self.ids.get(id)?, t)?;
         let intensity = intensity.clamp(0.0, 1.0);
         if intensity < 0.02 {
             return None;
@@ -74,16 +74,6 @@ impl EffectPreview {
             }
         };
         Some(color.gamma_multiply(intensity))
-    }
-
-    /// Centre of key `id`.
-    pub fn position(&self, id: &str) -> Option<KeyPos> {
-        self.ids.get(id).map(|i| self.keys[*i])
-    }
-
-    /// (intensity, hue position) of key `id` at `t` seconds.
-    pub fn key_sample(&self, effect: &LightingEffect, id: &str, t: f32) -> Option<(f32, f32)> {
-        self.sample(effect, *self.ids.get(id)?, t)
     }
 
     /// (intensity, hue position) of key `i`; the hue is only used by the
@@ -312,7 +302,7 @@ fn along(k: KeyPos, d: Direction) -> f32 {
 }
 
 /// Soft ring of `width` at `radius`: 1 on the ring, 0 away from it.
-pub fn ring(r: f32, radius: f32, width: f32) -> f32 {
+fn ring(r: f32, radius: f32, width: f32) -> f32 {
     (1.0 - (r - radius).abs() / width).max(0.0)
 }
 

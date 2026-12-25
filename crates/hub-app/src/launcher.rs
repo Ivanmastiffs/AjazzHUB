@@ -84,10 +84,23 @@ fn ease(t: f32) -> f32 {
 #[derive(Clone)]
 pub struct Backdrop {
     text: String,
+    suffix: &'static str,
     size: f32,
+    /// Size its letters are prepared at, see [`letters_size`].
+    letters: f32,
     /// Bottom centre of the text box.
     bottom: Pos2,
     alpha: (f32, f32),
+}
+
+/// Size to prepare the letters of a name shown at up to `size`. While the
+/// carousel glides the name changes size on every frame: laid out anew each
+/// time, its large letters fill egui's font texture, and the window freezes
+/// whenever that grows. They are laid out once instead, then scaled down;
+/// the steps keep the sizes few while the window is resized too.
+fn letters_size(size: f32) -> f32 {
+    const STEP: f32 = 16.0;
+    (size / STEP).ceil() * STEP
 }
 
 /// One connected device as shown on the home screen.
@@ -109,6 +122,17 @@ impl Entry {
             .strip_prefix("AJAZZ ")
             .unwrap_or(&self.title)
             .to_uppercase()
+    }
+
+    /// After the name, a little smaller: "USB" for a device with a cable only.
+    fn backdrop_suffix(&self) -> &'static str {
+        if self.cable_only() { "USB" } else { "" }
+    }
+
+    /// The AK33 RGB supported here has a cable only. AJAZZ also sells a
+    /// wireless AK33, not tested: how it differs is not known.
+    fn cable_only(&self) -> bool {
+        self.profile.is_some_and(|p| p.model == Model::Ak33Rgb)
     }
 }
 
@@ -488,7 +512,9 @@ fn device(
     // to bottom into the stage.
     // Sized as for a keyboard-wide product, so a narrow device (a mouse)
     // gets a name as large as the others.
-    let name_size = (photo_size.x.max(photo_size.y * 1.8) * 0.19).clamp(44.0, 190.0);
+    let name_size = |photo: Vec2| (photo.x.max(photo.y * 1.8) * 0.19).clamp(44.0, 190.0);
+    let letters = letters_size(name_size(photo_size / scale));
+    let name_size = name_size(photo_size);
     let (top_alpha, foot_alpha) = if ui.visuals().dark_mode {
         (0.46, 0.04)
     } else {
@@ -496,7 +522,9 @@ fn device(
     };
     let backdrop = Backdrop {
         text: entry.backdrop_name(),
+        suffix: entry.backdrop_suffix(),
         size: name_size,
+        letters,
         // Bottom of the text box = baseline + descent: with 0.34 em the
         // baseline is just under the photo's top edge.
         bottom: pos2(centre.x, photo_rect.top() + name_size * 0.34),
@@ -588,6 +616,11 @@ fn device(
         let y = photo_rect.bottom() + 40.0 * scale;
         let (status, dot) = if entry.coming {
             (tr("In arrivo", "Coming soon").to_owned(), p.text_muted)
+        } else if entry.cable_only() {
+            (
+                tr("Connessa · Solo cavo", "Connected · Wired only").to_owned(),
+                p.success,
+            )
         } else if openable {
             (tr("Connessa", "Connected").to_owned(), p.success)
         } else {
@@ -693,22 +726,50 @@ fn device(
 /// physical pixels, so the strips join without seams.
 fn backdrop_name(
     painter: &egui::Painter,
-    text: &str,
+    (text, suffix): (&str, &str),
     size: f32,
+    letters: f32,
     bottom_centre: Pos2,
     color: Color32,
     alpha: (f32, f32),
-    pixels_per_point: f32,
 ) {
     const BANDS: usize = 28;
-    let galley = painter.layout_no_wrap(text.to_owned(), theme::semibold(size), color);
-    let origin = bottom_centre - vec2(galley.size().x / 2.0, galley.size().y);
-    let text_rect = Rect::from_min_size(origin, galley.size());
+    /// Size of the suffix, and the space before it, in letter sizes.
+    const SUFFIX: f32 = 0.78;
+    const SPACE: f32 = 0.26;
+    let galley = painter.layout_no_wrap(text.to_owned(), theme::semibold(letters), color);
+    let scale = size / letters;
+    let small = painter.layout_no_wrap(suffix.to_owned(), theme::semibold(letters * SUFFIX), color);
+    let small_at = if suffix.is_empty() {
+        Vec2::ZERO
+    } else {
+        // On the same baseline.
+        let baseline = |g: &egui::Galley| {
+            g.rows
+                .first()
+                .and_then(|r| r.row.glyphs.first().map(|l| r.pos.y + l.pos.y))
+                .unwrap_or(0.0)
+        };
+        vec2(
+            galley.size().x + letters * SPACE,
+            baseline(&galley) - baseline(&small),
+        )
+    };
+    let width = galley.size().x.max(small_at.x + small.size().x);
+    let text_size = vec2(width, galley.size().y) * scale;
+    let origin = bottom_centre - vec2(text_size.x / 2.0, text_size.y);
+    let text_rect = Rect::from_min_size(origin, text_size);
+    let mut name = egui::epaint::TextShape::new(Pos2::ZERO, galley, color);
+    let mut small = egui::epaint::TextShape::new(small_at.to_pos2(), small, color);
+    for shape in [&mut name, &mut small] {
+        shape.transform(egui::emath::TSTransform::new(origin.to_vec2(), scale));
+    }
     // Capitals span roughly 20 %..80 % of the text box.
     let (cap_top, cap_foot) = (
         text_rect.top() + text_rect.height() * 0.2,
         text_rect.top() + text_rect.height() * 0.8,
     );
+    let pixels_per_point = painter.ctx().pixels_per_point();
     let snap = |y: f32| (y * pixels_per_point).round() / pixels_per_point;
     let clip = painter.clip_rect();
     for band in 0..BANDS {
@@ -730,9 +791,14 @@ fn backdrop_name(
         if strip.is_negative() || a <= 0.0 {
             continue;
         }
-        painter
-            .with_clip_rect(strip)
-            .galley_with_override_text_color(origin, galley.clone(), color.gamma_multiply(a));
+        let banded = painter.with_clip_rect(strip);
+        for shape in [&name, &small] {
+            banded.add(
+                shape
+                    .clone()
+                    .with_override_text_color(color.gamma_multiply(a)),
+            );
+        }
     }
 }
 
@@ -969,12 +1035,12 @@ impl Backdrop {
         let drop = self.size * 0.55 * sink.clamp(0.0, 1.0);
         backdrop_name(
             painter,
-            &self.text,
+            (&self.text, self.suffix),
             self.size,
+            self.letters,
             self.bottom + vec2(0.0, drop),
             color,
             (self.alpha.0 * opacity, self.alpha.1 * opacity),
-            painter.ctx().pixels_per_point(),
         );
     }
 }
