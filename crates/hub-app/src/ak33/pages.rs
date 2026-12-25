@@ -672,6 +672,16 @@ fn effect_panel(ui: &mut egui::Ui, c: &mut Config, moving: &mut bool) {
             })
             .response
             .on_hover_cursor(egui::CursorIcon::PointingHand);
+        if c.effect().is_some_and(Effect::answers_to_keys) {
+            ui.add_space(4.0);
+            kit::note(
+                ui,
+                tr(
+                    "Si accende quando premi un tasto. Nella foto i tocchi sono simulati.",
+                    "Lights up when you press a key. The presses on the photo are simulated.",
+                ),
+            );
+        }
     });
     let Some(effect) = c.effect() else {
         return;
