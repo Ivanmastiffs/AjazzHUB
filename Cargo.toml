@@ -3,6 +3,7 @@ resolver = "3"
 members = [
     "crates/hub-config",
     "crates/hub-core",
+    "crates/hub-goxlr",
     "crates/hub-hid",
     "crates/hub-i18n",
     "crates/hub-protocol",
@@ -12,7 +13,7 @@ members = [
 ]
 
 [workspace.package]
-version = "1.0.5"
+version = "1.0.6"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 authors = ["AJAZZ HUB contributors"]
@@ -23,6 +24,7 @@ rust-version = "1.95"
 hub-config = { path = "crates/hub-config" }
 hub-core = { path = "crates/hub-core" }
 hub-device = { path = "crates/hub-device" }
+hub-goxlr = { path = "crates/hub-goxlr" }
 hub-hid = { path = "crates/hub-hid" }
 hub-i18n = { path = "crates/hub-i18n" }
 hub-imaging = { path = "crates/hub-imaging" }

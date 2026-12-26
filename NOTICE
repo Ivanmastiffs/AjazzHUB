@@ -20,5 +20,27 @@ Files concerned include:
   crates/hub-app/assets/ajazz-official-logo.png
   crates/hub-app/assets/official/  (product photographs)
 
+GOXLR MINI
+The photo crates/hub-app/assets/goxlr/goxlr-mini-photo.png is TC-Helicon's
+own, from the product page (www.tchelicon.com/en/products/0803-AAB), made
+smaller and without the reflection under it. goxlr-mini-white-photo.png, in
+the same folder, is the product picture of the white model, with its white
+background removed. Neither is covered by the licences of this project.
+The drawing crates/hub-app/assets/goxlr/goxlr-mini.png comes from the
+interface of GoXLR Utility 1.2.4 (github.com/GoXLR-on-Linux), with the
+"UTILITY" lettering left out, the faders moved and another typeface. The
+app moves its faders, lights it in the colours of the board, and adds the
+word "MINI" taken from TC-Helicon's photo above.
+The crate crates/hub-goxlr is based on its goxlr-usb crate. Both are under
+the MIT License: goxlr-utility Copyright (c) 2022 - 2024 Craig McLure,
+Nathan Adams; goxlr-ui Copyright (c) 2022 Craig McLure. The licence text is
+in crates/hub-goxlr/LICENSE-GOXLR-UTILITY.
+The mixer and lighting pages are laid out as those of goxlr-ui, with its words and
+colours. Its typeface, crates/hub-app/assets/goxlr/LeagueMono-NarrowRegular.ttf,
+is League Mono, Copyright (c) 2020 by Tyler Finck, under the SIL Open Font
+License 1.1 (LICENSE-LEAGUE-MONO, beside it).
+"TC-Helicon" and "GoXLR" are trademarks of their respective owners. This
+project is not affiliated with them or with the GoXLR Utility project.
+
 If you are a rights holder and want any of this material changed or
 removed, please open an issue in the repository.

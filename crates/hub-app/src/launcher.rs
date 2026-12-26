@@ -1,4 +1,6 @@
 //! Home screen: the connected AJAZZ devices, one at a time on a dark stage.
+//! A keyboard and a mouse connected together share the stage, the keyboard
+//! on the left and the mouse on the right.
 //!
 //! Only devices that are actually connected appear. Each one is its
 //! official photo cut out from the background, floating over a soft floor
@@ -11,10 +13,12 @@
 
 use crate::brand;
 use crate::configurator::photo_view;
-use crate::configurator::profile::DeviceProfile;
+use crate::configurator::profile::{DeviceProfile, PhotoAsset};
 use crate::configurator::profile_for;
 use crate::devices::connection_present;
+use crate::goxlr::Goxlr;
 use crate::theme::{self, palette};
+use crate::tilt::{Body, Tilt};
 use crate::ui_kit::{self, Icon};
 use eframe::egui::{
     self, Align2, Color32, CornerRadius, Id, Pos2, Rect, Sense, Shadow, Vec2, pos2, vec2,
@@ -36,21 +40,24 @@ pub enum Action {
 /// Carousel position, kept between frames.
 #[derive(Default)]
 pub struct Launcher {
+    /// The stop in the middle of the stage.
     focus: usize,
-    /// The colour picker of the focused device is open.
-    colors_open: bool,
+    /// Which keyboard and which mouse the pair shows.
+    keyboards: Side,
+    mice: Side,
+    /// The device whose colour picker is open.
+    colors_open: Option<Model>,
     /// Returning from a device page: opacity of everything but the stage (0..1).
     pub returning: Option<f32>,
     /// Coming back here: how far the backdrop name has risen into place
     /// (0..1), which is also its opacity.
     pub rise: Option<f32>,
-    /// The focused photo is not drawn: it is flying back from the configurator.
-    pub hide_focused: bool,
-    /// Where the focused device's photo was drawn last frame.
-    focused_rect: Option<Rect>,
-    /// The focused device's backdrop name as drawn last frame: the page
-    /// transition fades it out after the home screen is gone.
-    backdrop: Option<Backdrop>,
+    /// This photo is not drawn: it is flying back from the configurator.
+    pub hidden: Option<Model>,
+    /// The devices in the middle as last drawn: where the photo was, and the
+    /// backdrop name, which the page transition fades out after the home
+    /// screen is gone.
+    drawn: Vec<(Model, Rect, Backdrop)>,
     /// The carousel's glide: where it started, when, and towards which device.
     glide: Option<Glide>,
     /// Wheel movement not yet turned into a step.
@@ -65,6 +72,91 @@ struct Glide {
     to: usize,
     start: f64,
 }
+
+/// One stop of the carousel. The numbers are places in the list of entries.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Stop {
+    /// Keyboards on the left, mice on the right, one of each in view.
+    Pair {
+        keyboards: Vec<usize>,
+        mice: Vec<usize>,
+    },
+    One(usize),
+}
+
+/// The device in view on one side of the pair, among those of its kind.
+#[derive(Default)]
+struct Side {
+    chosen: Option<Model>,
+    swap: Option<Swap>,
+}
+
+/// The change from one device to another on one side of the pair.
+#[derive(Clone, Copy)]
+struct Swap {
+    from: Model,
+    /// Downwards: the new one comes from above.
+    down: bool,
+    start: f64,
+}
+
+/// Which kind of device a model is, for the pair.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Family {
+    Keyboard,
+    Mouse,
+    Other,
+}
+
+fn family(model: Model) -> Family {
+    match model {
+        Model::Ak820Pro | Model::Ak33Rgb => Family::Keyboard,
+        Model::Aj179Pro => Family::Mouse,
+        Model::GoxlrMini => Family::Other,
+    }
+}
+
+/// The stops of the carousel. Keyboards and mice share the first one when
+/// both are there; anything else, and either kind alone, goes one at a time.
+fn stops(entries: &[Entry]) -> Vec<Stop> {
+    let of = |wanted: Family| -> Vec<usize> {
+        (0..entries.len())
+            .filter(|i| entries[*i].model.is_some_and(|m| family(m) == wanted))
+            .collect()
+    };
+    let (keyboards, mice) = (of(Family::Keyboard), of(Family::Mouse));
+    if keyboards.is_empty() || mice.is_empty() {
+        return (0..entries.len()).map(Stop::One).collect();
+    }
+    let alone = (0..entries.len())
+        .filter(|i| !keyboards.contains(i) && !mice.contains(i))
+        .map(Stop::One)
+        .collect::<Vec<_>>();
+    let mut out = vec![Stop::Pair { keyboards, mice }];
+    out.extend(alone);
+    out
+}
+
+/// Where a device is drawn.
+#[derive(Clone, Copy)]
+struct Spot {
+    /// The part of the stage it has.
+    cell: Rect,
+    /// Largest photo.
+    room: Vec2,
+    /// Stops from the centre (0 = in the middle of the stage).
+    offset: f32,
+    /// While one device takes the place of another on its side of the pair:
+    /// how far above or below its place it is (-1..1), 0 at rest.
+    aside: f32,
+    /// Its name must fit in the cell, not to run into the other device's.
+    fit_name: bool,
+}
+
+/// The keyboard's part of the stage in the pair; the mouse has the rest.
+const KEYBOARD_SHARE: f32 = 0.62;
+/// Change of device on one side of the pair (s).
+const SWAP: f32 = 0.36;
 
 /// Carousel glide duration (s).
 const GLIDE: f32 = 0.42;
@@ -84,7 +176,6 @@ fn ease(t: f32) -> f32 {
 #[derive(Clone)]
 pub struct Backdrop {
     text: String,
-    suffix: &'static str,
     size: f32,
     /// Size its letters are prepared at, see [`letters_size`].
     letters: f32,
@@ -109,6 +200,8 @@ struct Entry {
     connection: String,
     link: Connection,
     battery: Option<u8>,
+    /// The model its pages are for; none when there are none.
+    model: Option<Model>,
     profile: Option<&'static DeviceProfile>,
     /// A device AJAZZ HUB will support: shown for its looks only, never
     /// connected, never opened.
@@ -116,17 +209,33 @@ struct Entry {
 }
 
 impl Entry {
+    fn photo(&self) -> Option<&'static PhotoAsset> {
+        self.model
+            .map(crate::configurator::photo_of)
+            .or_else(|| self.profile.map(|p| &p.photo))
+    }
+
+    /// Width / height of its photo.
+    fn aspect(&self, ctx: &egui::Context) -> f32 {
+        self.texture(ctx).as_ref().map_or(2.4, |t| {
+            let [w, h] = t.texture.resolution();
+            w as f32 / h.max(1) as f32
+        })
+    }
+
+    fn texture(&self, ctx: &egui::Context) -> Option<photo_view::Cutout> {
+        match self.model {
+            Some(model) => crate::configurator::cutout_of(ctx, model),
+            None => photo_view::cutout_texture(ctx, self.photo()?),
+        }
+    }
+
     /// "AK820 PRO": the model without the brand, for the large backdrop name.
     fn backdrop_name(&self) -> String {
         self.title
             .strip_prefix("AJAZZ ")
             .unwrap_or(&self.title)
             .to_uppercase()
-    }
-
-    /// After the name, a little smaller: "USB" for a device with a cable only.
-    fn backdrop_suffix(&self) -> &'static str {
-        if self.cable_only() { "USB" } else { "" }
     }
 
     /// The AK33 RGB supported here has a cable only. AJAZZ also sells a
@@ -161,6 +270,7 @@ fn entries(snapshot: &Snapshot) -> Vec<Entry> {
             connection: r.connection.to_string(),
             link: r.connection,
             battery,
+            model: r.model.filter(|m| profile_for(*m).is_some()),
             profile: r.model.and_then(profile_for),
             coming: false,
         };
@@ -178,6 +288,19 @@ fn entries(snapshot: &Snapshot) -> Vec<Entry> {
     out
 }
 
+/// The GoXLR Mini, found through GoXLR Utility and not in the snapshot.
+fn goxlr_entry() -> Entry {
+    Entry {
+        title: Model::GoxlrMini.name().to_owned(),
+        connection: Connection::UsbCable.to_string(),
+        link: Connection::UsbCable,
+        battery: None,
+        model: Some(Model::GoxlrMini),
+        profile: None,
+        coming: false,
+    }
+}
+
 /// Names of the devices announced as coming; none now.
 const COMING: &[&str] = &[];
 
@@ -192,6 +315,7 @@ fn coming_entries(connected: &[Entry]) -> Vec<Entry> {
             // Never used for a coming device.
             link: Connection::Other,
             battery: None,
+            model: None,
             profile: None,
             coming: true,
         })
@@ -219,6 +343,29 @@ pub fn model_present(snapshot: Option<&Snapshot>, model: Model) -> bool {
 }
 
 impl Launcher {
+    /// Puts `model` in the middle, for the next time this screen shows.
+    pub fn focus_on(&mut self, snapshot: Option<&Snapshot>, model: Model) {
+        let Some(entries) = snapshot.map(entries) else {
+            return;
+        };
+        let Some(place) = entries.iter().position(|e| e.model == Some(model)) else {
+            return;
+        };
+        let stop = stops(&entries).iter().position(|s| match s {
+            Stop::Pair { keyboards, mice } => keyboards.contains(&place) || mice.contains(&place),
+            Stop::One(i) => *i == place,
+        });
+        if let Some(stop) = stop {
+            self.focus = stop;
+            self.glide = None;
+        }
+        match family(model) {
+            Family::Keyboard => self.keyboards = Side::showing(model),
+            Family::Mouse => self.mice = Side::showing(model),
+            Family::Other => {}
+        }
+    }
+
     /// The carousel's position (device index, fractional while gliding).
     /// A new target starts a glide from wherever it is now, so a change in
     /// mid-glide carries on smoothly.
@@ -262,6 +409,8 @@ impl Launcher {
         &mut self,
         ui: &mut egui::Ui,
         snapshot: Option<&Snapshot>,
+        // A GoXLR Mini may be there too (it is not in the snapshot).
+        goxlr: &Goxlr,
         screen: photo_view::Screen,
     ) -> Option<Action> {
         let p = palette(ui);
@@ -285,7 +434,15 @@ impl Launcher {
         );
         let gear =
             Rect::from_center_size(pos2(bar.right() - 44.0, bar.center().y), vec2(36.0, 36.0));
-        if icon_button(ui, gear, Icon::Sliders, tr("Impostazioni", "Settings")).clicked() {
+        if icon_button(
+            ui,
+            gear,
+            Icon::Sliders,
+            tr("Impostazioni", "Settings"),
+            "gear",
+        )
+        .clicked()
+        {
             action = Some(Action::Settings);
         }
 
@@ -300,7 +457,10 @@ impl Launcher {
             );
             return action;
         };
-        let entries = entries(snapshot);
+        let mut entries = entries(snapshot);
+        if goxlr.present() {
+            entries.push(goxlr_entry());
+        }
         if entries.is_empty() {
             message(
                 ui,
@@ -318,10 +478,10 @@ impl Launcher {
             return action;
         }
         // Coming devices after the connected ones, for their looks only.
-        let mut entries = entries;
         entries.extend(coming_entries(&entries));
 
-        let n = entries.len();
+        let stops = stops(&entries);
+        let n = stops.len();
         self.focus = self.focus.min(n - 1);
         if n > 1 && !ui.ctx().egui_wants_keyboard_input() {
             ui.input(|i| {
@@ -337,7 +497,7 @@ impl Launcher {
         let over_stage = ui
             .input(|i| i.pointer.hover_pos())
             .is_some_and(|p| stage.contains(p));
-        if n > 1 && over_stage && !self.colors_open {
+        if n > 1 && over_stage && self.colors_open.is_none() {
             let (delta, now) = ui.input(|i| {
                 let delta: Vec2 = i
                     .events
@@ -367,79 +527,276 @@ impl Launcher {
             }
         }
         let position = self.position(ui.ctx(), n);
+        let tilt = crate::tilt::follow(ui.ctx(), stage);
 
-        // Neighbours first, the focused device last (on top).
+        // Neighbours first, the stop in focus last (on top).
         let mut order: Vec<usize> = (0..n).collect();
         order.sort_by(|a, b| {
             let da = (*a as f32 - position).abs();
             let db = (*b as f32 - position).abs();
             db.total_cmp(&da)
         });
+        self.drawn.clear();
         for i in order {
             let offset = i as f32 - position;
             if offset.abs() > 1.8 {
                 continue;
             }
-            let hide = self.hide_focused && i == self.focus;
-            let rise = self.rise.unwrap_or(1.0);
-            let (click, drawn, backdrop, palette_at) = device(
-                ui,
-                stage,
-                &entries[i],
-                i,
-                i == self.focus,
-                offset,
-                screen,
-                hide,
-                rise,
-            );
-            if i == self.focus
-                && let (Some(at), Some(profile)) = (palette_at, entries[i].profile)
-            {
-                let button = icon_button(ui, at, Icon::Palette, tr("Colore", "Colour"));
-                if button.clicked() {
-                    self.colors_open = !self.colors_open;
-                }
-                if self.colors_open
-                    && let Some(color) = color_picker(ui, at, profile, &mut self.colors_open)
-                {
-                    action = Some(Action::Color(profile.model, color));
-                }
-            }
-            if i == self.focus {
-                self.focused_rect = Some(drawn);
-                self.backdrop = Some(backdrop);
-            }
-            if click.is_some() {
-                self.colors_open = false;
-            }
-            match click {
-                Some(DeviceClick::Open(at)) if i == self.focus => {
-                    if let Some(p) = entries[i].profile {
-                        action = Some(Action::Configure(at, p.model));
+            let in_focus = i == self.focus;
+            // Which devices, and where.
+            let mut spots: Vec<(usize, Spot)> = Vec::new();
+            // Where the arrows of each side of the pair go.
+            let mut arrows = [Pos2::ZERO; 2];
+            match &stops[i] {
+                Stop::One(e) => spots.push((
+                    *e,
+                    Spot {
+                        cell: stage,
+                        room: vec2((stage.width() * 0.58).min(1100.0), stage.height() * 0.46),
+                        offset,
+                        aside: 0.0,
+                        fit_name: false,
+                    },
+                )),
+                Stop::Pair { keyboards, mice } => {
+                    let (left, right) = stage.split_left_right_at_fraction(KEYBOARD_SHARE);
+                    let keyboards = self.keyboards.shown(ui.ctx(), &entries, keyboards);
+                    let mice = self.mice.shown(ui.ctx(), &entries, mice);
+                    let room = vec2((left.width() * 0.86).min(1100.0), stage.height() * 0.46);
+                    // As tall as the keyboard, so the two names and the two
+                    // lines below are level.
+                    let height: f32 = keyboards
+                        .iter()
+                        .map(|(e, aside)| {
+                            let tall = (room.x / entries[*e].aspect(ui.ctx())).min(room.y);
+                            tall * (1.0 - aside.abs())
+                        })
+                        .sum();
+                    let beside = vec2(right.width() * 0.8, height);
+                    let middle = stage.top() + stage.height() * 0.46;
+                    let sides = [(left, room, &keyboards), (right, beside, &mice)];
+                    arrows = sides.map(|(cell, room, shown)| {
+                        let half = shown.last().map_or(0.0, |(e, _)| {
+                            room.x.min(room.y * entries[*e].aspect(ui.ctx())) / 2.0
+                        });
+                        pos2(cell.center().x + half + 32.0, middle)
+                    });
+                    for (cell, room, shown) in [(left, room, keyboards), (right, beside, mice)] {
+                        for (e, aside) in shown {
+                            let spot = Spot {
+                                cell,
+                                room,
+                                offset,
+                                aside,
+                                fit_name: true,
+                            };
+                            spots.push((e, spot));
+                        }
                     }
                 }
-                Some(_) => self.focus = i,
-                None => {}
+            }
+            for (e, spot) in spots {
+                let entry = &entries[e];
+                let (click, drawn, backdrop, palette_at) = device(
+                    ui,
+                    stage,
+                    entry,
+                    e,
+                    in_focus,
+                    spot,
+                    tilt,
+                    screen,
+                    goxlr,
+                    in_focus && entry.model.is_some() && self.hidden == entry.model,
+                    self.rise.unwrap_or(1.0),
+                );
+                if in_focus
+                    && let (Some(at), Some(photo), Some(model)) =
+                        (palette_at, entry.photo(), entry.model)
+                {
+                    let button = icon_button(
+                        ui,
+                        at,
+                        Icon::Palette,
+                        tr("Colore", "Colour"),
+                        ("palette", e),
+                    );
+                    let mut open = self.colors_open == Some(model);
+                    let was = open;
+                    if button.clicked() {
+                        open = !open;
+                    }
+                    if open && let Some(color) = color_picker(ui, at, photo, &mut open) {
+                        action = Some(Action::Color(model, color));
+                    }
+                    if open != was {
+                        self.colors_open = open.then_some(model);
+                    }
+                }
+                if in_focus && let Some(model) = entry.model {
+                    self.drawn.push((model, drawn, backdrop));
+                }
+                if click.is_some() {
+                    self.colors_open = None;
+                }
+                match click {
+                    Some(DeviceClick::Open(at)) if in_focus => {
+                        if let Some(model) = entry.model {
+                            action = Some(Action::Configure(at, model));
+                        }
+                    }
+                    Some(_) => self.focus = i,
+                    None => {}
+                }
+            }
+            // Other keyboards, other mice: each side changes on its own.
+            if let Stop::Pair { keyboards, mice } = &stops[i]
+                && in_focus
+                && offset.abs() < 0.01
+            {
+                for (at, side, places) in [
+                    (arrows[0], &mut self.keyboards, keyboards),
+                    (arrows[1], &mut self.mice, mice),
+                ] {
+                    if side.buttons(ui, &entries, places, at) {
+                        self.colors_open = None;
+                    }
+                }
             }
         }
 
+        // The picker goes with its device.
+        if self
+            .colors_open
+            .is_some_and(|m| self.photo_rect(m).is_none())
+        {
+            self.colors_open = None;
+        }
+
         if n > 1 {
-            let y = stage.top() + stage.height() * 0.44;
-            let left = Rect::from_center_size(pos2(stage.left() + 44.0, y), vec2(40.0, 40.0));
-            let right = Rect::from_center_size(pos2(stage.right() - 44.0, y), vec2(40.0, 40.0));
+            // One on each side of the stage.
+            let place = |x: f32| {
+                let centre = pos2(x, stage.top() + stage.height() * 0.46);
+                Rect::from_center_size(centre, vec2(40.0, 40.0))
+            };
+            let left = place(stage.left() + 44.0);
+            let right = place(stage.right() - 44.0);
+            let previous = tr("Precedente", "Previous");
             if self.focus > 0
-                && icon_button(ui, left, Icon::ChevronLeft, tr("Precedente", "Previous")).clicked()
+                && icon_button(ui, left, Icon::ChevronLeft, previous, "back").clicked()
             {
                 self.focus -= 1;
             }
+            let next = tr("Successiva", "Next");
             if self.focus + 1 < n
-                && icon_button(ui, right, Icon::ChevronRight, tr("Successiva", "Next")).clicked()
+                && icon_button(ui, right, Icon::ChevronRight, next, "forward").clicked()
             {
                 self.focus += 1;
             }
         }
         action
+    }
+}
+
+impl Side {
+    fn showing(model: Model) -> Self {
+        Self {
+            chosen: Some(model),
+            swap: None,
+        }
+    }
+
+    /// The device in view among `places`: the chosen one, or the first when
+    /// that has left.
+    fn place(&self, entries: &[Entry], places: &[usize]) -> usize {
+        places
+            .iter()
+            .copied()
+            .find(|i| self.chosen.is_some() && entries[*i].model == self.chosen)
+            .unwrap_or(places[0])
+    }
+
+    /// The devices to draw on this side, each with how far it is from its
+    /// place: one at rest, two while one takes the place of the other.
+    fn shown(
+        &mut self,
+        ctx: &egui::Context,
+        entries: &[Entry],
+        places: &[usize],
+    ) -> Vec<(usize, f32)> {
+        let now = self.place(entries, places);
+        let Some(swap) = self.swap else {
+            return vec![(now, 0.0)];
+        };
+        let duration = theme::anim(SWAP);
+        let t = if duration > 0.0 {
+            (ctx.input(|i| i.time) - swap.start) as f32 / duration
+        } else {
+            1.0
+        };
+        let before = places
+            .iter()
+            .copied()
+            .find(|i| entries[*i].model == Some(swap.from) && *i != now);
+        let (Some(before), true) = (before, t < 1.0) else {
+            self.swap = None;
+            return vec![(now, 0.0)];
+        };
+        ctx.request_repaint();
+        let way = if swap.down { -1.0 } else { 1.0 };
+        let e = ease(t);
+        vec![(before, -way * e), (now, way * (1.0 - e))]
+    }
+
+    /// The two arrows beside the device, one above the other, when there are others of its kind;
+    /// true when one was clicked.
+    fn buttons(
+        &mut self,
+        ui: &mut egui::Ui,
+        entries: &[Entry],
+        places: &[usize],
+        centre: Pos2,
+    ) -> bool {
+        if places.len() < 2 {
+            return false;
+        }
+        let now = self.place(entries, places);
+        let at = places.iter().position(|i| *i == now).unwrap_or(0);
+        let arrow = |y: f32| Rect::from_center_size(centre + vec2(0.0, y), Vec2::splat(40.0));
+        let mut next = None;
+        if icon_button(
+            ui,
+            arrow(-24.0),
+            Icon::ChevronUp,
+            tr("Precedente", "Previous"),
+            ("up", places[0]),
+        )
+        .clicked()
+        {
+            next = Some(((at + places.len() - 1) % places.len(), false));
+        }
+        if icon_button(
+            ui,
+            arrow(24.0),
+            Icon::ChevronDown,
+            tr("Successiva", "Next"),
+            ("down", places[0]),
+        )
+        .clicked()
+        {
+            next = Some(((at + 1) % places.len(), true));
+        }
+        let Some((next, down)) = next else {
+            return false;
+        };
+        self.swap = entries[now].model.map(|from| Swap {
+            from,
+            down,
+            start: ui.input(|i| i.time),
+        });
+        self.chosen = entries[places[next]].model;
+        ui.ctx().request_repaint();
+        true
     }
 }
 
@@ -450,7 +807,7 @@ enum DeviceClick {
     Focus,
 }
 
-/// Draws one device at `offset` slots from the centre (0 = focused).
+/// Draws one device in its `spot`.
 /// `rise` (0..1) lifts the backdrop name into place when coming back here.
 #[allow(clippy::too_many_arguments)]
 fn device(
@@ -458,41 +815,42 @@ fn device(
     stage: Rect,
     entry: &Entry,
     index: usize,
-    // The device in focus: only its palette can be a button.
+    // In the stop in focus: only there its palette can be a button.
     in_focus: bool,
-    offset: f32,
+    spot: Spot,
+    tilt: Tilt,
     screen: photo_view::Screen,
+    goxlr: &Goxlr,
     hide_photo: bool,
     rise: f32,
 ) -> (Option<DeviceClick>, Rect, Backdrop, Option<Rect>) {
     let p = palette(ui);
+    let Spot {
+        cell,
+        room,
+        offset,
+        aside,
+        ..
+    } = spot;
     let distance = offset.abs().min(1.0);
     let scale = 1.0 - 0.42 * distance;
-    let opacity = 1.0 - 0.7 * distance;
+    let opacity = (1.0 - 0.7 * distance) * (1.0 - aside.abs());
 
-    let texture = entry
-        .profile
-        .map(|pr| &pr.photo)
-        .and_then(|photo| photo_view::cutout_texture(ui.ctx(), photo));
-    let aspect = texture.as_ref().map_or(2.4, |t| {
-        let [w, h] = t.texture.resolution();
-        w as f32 / h.max(1) as f32
-    });
-    let base_width = (stage.width() * 0.58)
-        .min(stage.height() * 0.46 * aspect)
-        .min(1100.0);
+    let texture = entry.texture(ui.ctx());
+    let aspect = entry.aspect(ui.ctx());
+    let base_width = room.x.min(room.y * aspect);
     let photo_size = vec2(base_width, base_width / aspect) * scale;
     let centre = pos2(
-        stage.center().x + offset * stage.width() * 0.56,
-        stage.top() + stage.height() * 0.46,
+        cell.center().x + offset * stage.width(),
+        stage.top() + stage.height() * (0.46 + 0.4 * aside),
     );
     let photo_rect = Rect::from_center_size(centre, photo_size);
 
     let id = Id::unique(("launcher-device", index));
     let response = ui.interact(photo_rect.expand(8.0), id, Sense::click());
-    let focused = distance < 0.01;
-    let openable = entry.profile.is_some();
-    let clickable = !focused || openable;
+    let focused = distance < 0.01 && aside == 0.0;
+    let openable = entry.model.is_some();
+    let clickable = aside == 0.0 && (!focused || openable);
     if response.hovered() && clickable {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
@@ -512,9 +870,19 @@ fn device(
     // to bottom into the stage.
     // Sized as for a keyboard-wide product, so a narrow device (a mouse)
     // gets a name as large as the others.
-    let name_size = |photo: Vec2| (photo.x.max(photo.y * 1.8) * 0.19).clamp(44.0, 190.0);
-    let letters = letters_size(name_size(photo_size / scale));
-    let name_size = name_size(photo_size);
+    let widest = if spot.fit_name {
+        // A capital is about 0.66 of its size wide.
+        cell.width() * 0.94 / (0.66 * entry.backdrop_name().chars().count().max(1) as f32)
+    } else {
+        f32::INFINITY
+    };
+    let name_size = |photo: Vec2, scale: f32| {
+        (photo.x.max(photo.y * 1.8) * 0.19)
+            .clamp(44.0, 190.0)
+            .min(widest * scale)
+    };
+    let letters = letters_size(name_size(photo_size / scale, 1.0));
+    let name_size = name_size(photo_size, scale);
     let (top_alpha, foot_alpha) = if ui.visuals().dark_mode {
         (0.46, 0.04)
     } else {
@@ -522,7 +890,6 @@ fn device(
     };
     let backdrop = Backdrop {
         text: entry.backdrop_name(),
-        suffix: entry.backdrop_suffix(),
         size: name_size,
         letters,
         // Bottom of the text box = baseline + descent: with 0.34 em the
@@ -569,12 +936,26 @@ fn device(
         }
         .as_shape(floor, CornerRadius::same(60)),
     );
+    // Only the device in the centre leans, once it has arrived there.
+    let tilt = tilt.scaled(ui.ctx().animate_bool_with_time(
+        id.with("tilt"),
+        focused,
+        crate::theme::anim(0.25),
+    ));
     match texture {
+        // As on its pages, with its faders where they are.
+        _ if entry.model == Some(Model::GoxlrMini) && goxlr.is_drawn() => {
+            let mut faded = photo.clone();
+            faded.multiply_opacity(opacity);
+            goxlr.paint(&faded, drawn, tilt, focused);
+        }
         Some(cut) => {
-            photo.image(
+            tilt.photo(
+                &photo,
                 cut.texture.id(),
                 drawn,
-                Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)),
+                entry.photo().map_or(Body::Slab, PhotoAsset::body),
+                focused,
                 // Dimmed, not see-through: only the carousel fade is alpha.
                 Color32::from_gray((255.0 * presence) as u8).gamma_multiply(opacity),
             );
@@ -588,7 +969,7 @@ fn device(
                     .iter()
                     .filter(|e| e.kind == crate::configurator::profile::ElementKind::Display)
                 {
-                    photo_view::paint_screen(&faded, &m, e, screen);
+                    photo_view::paint_leaning_screen(&faded, &m, e, screen, tilt);
                 }
             }
         }
@@ -597,7 +978,11 @@ fn device(
             ui_kit::paint_icon(
                 &photo,
                 icon,
-                Icon::Keyboard,
+                if entry.model == Some(Model::GoxlrMini) {
+                    Icon::Sliders
+                } else {
+                    Icon::Keyboard
+                },
                 p.text_muted.gamma_multiply(alpha),
             );
         }
@@ -608,7 +993,7 @@ fn device(
     // picks the colour, when the model comes in more than one.
     // The palette stays in the line while the carousel moves, so it glides
     // and fades with it; it is a button only at rest in the centre.
-    let colors = entry.profile.is_some_and(|pr| pr.photo.colors.len() > 1);
+    let colors = entry.photo().is_some_and(|photo| photo.colors.len() > 1);
     let mut palette_at = None;
     if opacity > 0.4 {
         let text_alpha = ((opacity - 0.4) / 0.6).clamp(0.0, 1.0);
@@ -637,7 +1022,10 @@ fn device(
         let font = egui::FontId::proportional(13.0);
         let galley = painter.layout_no_wrap(status, font.clone(), text_color);
         let battery = crate::battery::State::new(entry.link == Connection::UsbCable, entry.battery)
-            .filter(|_| !entry.coming)
+            // The mixer and a keyboard that only has a cable have no battery.
+            .filter(|_| {
+                !entry.coming && !entry.cable_only() && entry.model != Some(Model::GoxlrMini)
+            })
             .map(|s| {
                 let color = match s {
                     crate::battery::State::Low(_) => p.warning.gamma_multiply(text_alpha),
@@ -696,7 +1084,7 @@ fn device(
                 Rect::from_center_size(pos2(x + 12.0 + PALETTE / 2.0, mid), Vec2::splat(PALETTE));
             // The device leaving the focus is still near the centre at first:
             // drawn as an icon from the first frame, so it never blinks.
-            if in_focus && offset.abs() < 0.05 {
+            if in_focus && offset.abs() < 0.05 && aside == 0.0 {
                 palette_at = Some(at);
             } else {
                 ui_kit::paint_icon(
@@ -709,7 +1097,7 @@ fn device(
         }
     }
 
-    let click = if !response.clicked() {
+    let click = if !response.clicked() || aside != 0.0 {
         None
     } else if focused {
         openable.then_some(DeviceClick::Open(drawn))
@@ -726,7 +1114,7 @@ fn device(
 /// physical pixels, so the strips join without seams.
 fn backdrop_name(
     painter: &egui::Painter,
-    (text, suffix): (&str, &str),
+    text: &str,
     size: f32,
     letters: f32,
     bottom_centre: Pos2,
@@ -734,36 +1122,13 @@ fn backdrop_name(
     alpha: (f32, f32),
 ) {
     const BANDS: usize = 28;
-    /// Size of the suffix, and the space before it, in letter sizes.
-    const SUFFIX: f32 = 0.78;
-    const SPACE: f32 = 0.26;
     let galley = painter.layout_no_wrap(text.to_owned(), theme::semibold(letters), color);
     let scale = size / letters;
-    let small = painter.layout_no_wrap(suffix.to_owned(), theme::semibold(letters * SUFFIX), color);
-    let small_at = if suffix.is_empty() {
-        Vec2::ZERO
-    } else {
-        // On the same baseline.
-        let baseline = |g: &egui::Galley| {
-            g.rows
-                .first()
-                .and_then(|r| r.row.glyphs.first().map(|l| r.pos.y + l.pos.y))
-                .unwrap_or(0.0)
-        };
-        vec2(
-            galley.size().x + letters * SPACE,
-            baseline(&galley) - baseline(&small),
-        )
-    };
-    let width = galley.size().x.max(small_at.x + small.size().x);
-    let text_size = vec2(width, galley.size().y) * scale;
+    let text_size = galley.size() * scale;
     let origin = bottom_centre - vec2(text_size.x / 2.0, text_size.y);
     let text_rect = Rect::from_min_size(origin, text_size);
     let mut name = egui::epaint::TextShape::new(Pos2::ZERO, galley, color);
-    let mut small = egui::epaint::TextShape::new(small_at.to_pos2(), small, color);
-    for shape in [&mut name, &mut small] {
-        shape.transform(egui::emath::TSTransform::new(origin.to_vec2(), scale));
-    }
+    name.transform(egui::emath::TSTransform::new(origin.to_vec2(), scale));
     // Capitals span roughly 20 %..80 % of the text box.
     let (cap_top, cap_foot) = (
         text_rect.top() + text_rect.height() * 0.2,
@@ -792,21 +1157,24 @@ fn backdrop_name(
             continue;
         }
         let banded = painter.with_clip_rect(strip);
-        for shape in [&name, &small] {
-            banded.add(
-                shape
-                    .clone()
-                    .with_override_text_color(color.gamma_multiply(a)),
-            );
-        }
+        banded.add(
+            name.clone()
+                .with_override_text_color(color.gamma_multiply(a)),
+        );
     }
 }
 
 /// Round, borderless icon button with a soft hover fill.
-fn icon_button(ui: &mut egui::Ui, rect: Rect, icon: Icon, tooltip: &str) -> egui::Response {
+fn icon_button(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    icon: Icon,
+    tooltip: &str,
+    id: impl std::hash::Hash + std::fmt::Debug,
+) -> egui::Response {
     let p = palette(ui);
     let response = ui
-        .interact(rect, Id::unique(("launcher-icon", tooltip)), Sense::click())
+        .interact(rect, Id::unique(("launcher-icon", id)), Sense::click())
         .on_hover_text(tooltip);
     let hover = ui.ctx().animate_bool_with_time(
         response.id.with("hover"),
@@ -838,11 +1206,11 @@ fn icon_button(ui: &mut egui::Ui, rect: Rect, icon: Icon, tooltip: &str) -> egui
 fn color_picker(
     ui: &mut egui::Ui,
     button: Rect,
-    profile: &'static crate::configurator::profile::DeviceProfile,
+    photo: &'static PhotoAsset,
     open: &mut bool,
 ) -> Option<&'static str> {
     let p = palette(ui);
-    let current = profile.photo.color().map(|c| c.id);
+    let current = photo.color().map(|c| c.id);
     let mut picked = None;
     let area = egui::Area::new(Id::unique("launcher-colors"))
         .order(egui::Order::Foreground)
@@ -857,7 +1225,7 @@ fn color_picker(
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 10.0;
-                        for c in profile.photo.colors {
+                        for c in photo.colors {
                             let (rect, r) =
                                 ui.allocate_exact_size(Vec2::splat(26.0), Sense::click());
                             let r = r.on_hover_text(c.label());
@@ -1017,14 +1385,17 @@ fn paint_battery(painter: &egui::Painter, body: Rect, level: u8, outline: Color3
 }
 
 impl Launcher {
-    /// Where the photo of the device in focus sits on the home screen.
-    pub fn focused_rect(&self) -> Option<Rect> {
-        self.focused_rect
+    /// Where the photo of `model` sits on the home screen, when it is in
+    /// the middle.
+    pub fn photo_rect(&self, model: Model) -> Option<Rect> {
+        let found = self.drawn.iter().find(|(m, ..)| *m == model);
+        found.map(|(_, rect, _)| *rect)
     }
 
-    /// The backdrop name of the device in focus, as last drawn.
-    pub fn backdrop(&self) -> Option<&Backdrop> {
-        self.backdrop.as_ref()
+    /// Its backdrop name, as last drawn.
+    pub fn backdrop(&self, model: Model) -> Option<&Backdrop> {
+        let found = self.drawn.iter().find(|(m, ..)| *m == model);
+        found.map(|(.., backdrop)| backdrop)
     }
 }
 
@@ -1035,12 +1406,70 @@ impl Backdrop {
         let drop = self.size * 0.55 * sink.clamp(0.0, 1.0);
         backdrop_name(
             painter,
-            (&self.text, self.suffix),
+            &self.text,
             self.size,
             self.letters,
             self.bottom + vec2(0.0, drop),
             color,
             (self.alpha.0 * opacity, self.alpha.1 * opacity),
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry(model: Option<Model>) -> Entry {
+        Entry {
+            model,
+            profile: model.and_then(profile_for),
+            ..goxlr_entry()
+        }
+    }
+
+    #[test]
+    fn a_keyboard_and_a_mouse_share_the_first_stop() {
+        let list = [
+            Some(Model::Aj179Pro),
+            None,
+            Some(Model::Ak33Rgb),
+            Some(Model::GoxlrMini),
+            Some(Model::Ak820Pro),
+        ]
+        .map(entry);
+        assert_eq!(
+            stops(&list),
+            [
+                Stop::Pair {
+                    keyboards: vec![2, 4],
+                    mice: vec![0],
+                },
+                Stop::One(1),
+                Stop::One(3),
+            ]
+        );
+    }
+
+    #[test]
+    fn without_both_every_device_is_on_its_own() {
+        for models in [
+            vec![Model::Ak33Rgb, Model::Ak820Pro, Model::GoxlrMini],
+            vec![Model::Aj179Pro, Model::GoxlrMini],
+            vec![Model::GoxlrMini],
+        ] {
+            let list: Vec<Entry> = models.iter().map(|m| entry(Some(*m))).collect();
+            let alone: Vec<Stop> = (0..list.len()).map(Stop::One).collect();
+            assert_eq!(stops(&list), alone);
+        }
+    }
+
+    #[test]
+    fn a_side_falls_back_when_its_device_leaves() {
+        let list = [Model::Ak33Rgb, Model::Ak820Pro].map(|m| entry(Some(m)));
+        let side = Side::showing(Model::Ak820Pro);
+        assert_eq!(side.place(&list, &[0, 1]), 1);
+        assert_eq!(side.place(&list, &[0]), 0);
+        assert_eq!(Side::default().place(&list, &[0, 1]), 0);
     }
 }

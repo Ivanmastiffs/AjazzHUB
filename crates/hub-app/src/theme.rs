@@ -212,7 +212,29 @@ fn install_fonts(ctx: &egui::Context) {
     fonts
         .families
         .insert(FontFamily::Name(SEMIBOLD.into()), semibold_family);
+    // The lighting page of the GoXLR Mini has the typeface of GoXLR Utility.
+    let league = include_bytes!("../assets/goxlr/LeagueMono-NarrowRegular.ttf");
+    fonts
+        .font_data
+        .insert(LEAGUE.into(), Arc::new(FontData::from_static(league)));
+    let mut league_family = vec![LEAGUE.to_owned()];
+    league_family.extend(
+        fonts
+            .families
+            .get(&FontFamily::Proportional)
+            .cloned()
+            .unwrap_or_default(),
+    );
+    fonts
+        .families
+        .insert(FontFamily::Name(LEAGUE.into()), league_family);
     ctx.set_fonts(fonts);
+}
+
+const LEAGUE: &str = "league-mono";
+
+pub fn league(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name(LEAGUE.into()))
 }
 
 pub fn semibold(size: f32) -> FontId {

@@ -1,0 +1,362 @@
+//! The device on the home screen leaning after the pointer, in perspective.
+//!
+//! Only how the photo is drawn: at rest it is the plain photo, pixel for
+//! pixel. Leaning, it is drawn on a grid whose points are turned in space. A
+//! keyboard is a slab with sides; a mouse has a rounded back, so its middle
+//! moves more than its outline and it does not look like a card.
+
+use eframe::egui::{self, Color32, Id, Mesh, Painter, Pos2, Rect, Shape, TextureId, Vec2, pos2};
+
+/// Largest lean, radians: sideways, and up or down.
+const MAX: Vec2 = Vec2::new(0.24, 0.17);
+/// How fast the lean follows the pointer, per second.
+const SPEED: f32 = 7.0;
+/// Distance of the eye, in sizes of the photo.
+const EYE: f32 = 1.8;
+/// Height of a mouse's back and thickness of a keyboard, in the photo's
+/// longer and shorter side.
+const BACK: f32 = 0.16;
+const THICKNESS: f32 = 0.10;
+/// Copies of the outline that make the sides of a keyboard.
+const SIDES: usize = 10;
+const GRID: usize = 24;
+
+/// What is leaning.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Body {
+    /// Flat on top, with straight sides (a keyboard).
+    Slab,
+    /// A rounded back (a mouse).
+    Rounded,
+}
+
+/// Lean in radians: x sideways, y up or down. The side under the pointer
+/// goes away from the viewer.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Tilt(Vec2);
+
+fn memory() -> Id {
+    Id::unique("device-tilt")
+}
+
+/// Moves the lean towards the pointer over `stage`; call once per frame.
+/// Without a pointer, or with animations off, the device goes back straight.
+pub fn follow(ctx: &egui::Context, stage: Rect) -> Tilt {
+    let now = current(ctx);
+    let on = crate::theme::animations();
+    let target = ctx
+        .input(|i| i.pointer.hover_pos())
+        .filter(|_| on)
+        .map_or(Tilt::default(), |p| towards(stage, p));
+    let dt = ctx.input(|i| i.stable_dt).min(0.05);
+    let left = target.0 - now.0;
+    let next = if !on || left.length() < 0.0005 {
+        target
+    } else {
+        ctx.request_repaint();
+        Tilt(now.0 + left * (1.0 - (-SPEED * dt).exp()))
+    };
+    ctx.data_mut(|d| d.insert_temp(memory(), next));
+    next
+}
+
+/// The lean of the last frame that had the home screen.
+pub fn current(ctx: &egui::Context) -> Tilt {
+    ctx.data(|d| d.get_temp(memory())).unwrap_or_default()
+}
+
+fn towards(stage: Rect, pointer: Pos2) -> Tilt {
+    let half = stage.size().max(Vec2::splat(1.0)) / 2.0;
+    let at = (pointer - stage.center()) / half;
+    Tilt(at.clamp(Vec2::splat(-1.0), Vec2::splat(1.0)) * MAX)
+}
+
+impl Tilt {
+    pub fn scaled(self, by: f32) -> Self {
+        Self(self.0 * by)
+    }
+
+    fn is_flat(self) -> bool {
+        self.0.length() < 0.0005
+    }
+
+    /// Where a point of the photo drawn in `rect`, `z` towards the viewer,
+    /// is seen. Without lean every point stays where it is, whatever its `z`.
+    fn project(self, rect: Rect, p: Pos2, z: f32) -> Pos2 {
+        let v = p - rect.center();
+        let (sx, cx) = self.0.x.sin_cos();
+        let (sy, cy) = self.0.y.sin_cos();
+        let (x, z1) = (v.x * cx + z * sx, z * cx - v.x * sx);
+        let (y, z2) = (v.y * cy + z1 * sy, z1 * cy - v.y * sy);
+        let eye = rect.size().max_elem() * EYE;
+        rect.center() + Vec2::new(x, y) * (eye / (eye - (z2 - z)))
+    }
+
+    /// Draws `part` of the photo in `rect` with a texture, turned in space.
+    fn grid(
+        self,
+        rect: Rect,
+        part: Rect,
+        texture: TextureId,
+        color: Color32,
+        height: impl Fn(Vec2) -> f32,
+    ) -> Mesh {
+        self.cells(rect, part, GRID, texture, color, height)
+    }
+
+    /// The same, in as many cells a side as asked.
+    fn cells(
+        self,
+        rect: Rect,
+        part: Rect,
+        cells: usize,
+        texture: TextureId,
+        color: Color32,
+        height: impl Fn(Vec2) -> f32,
+    ) -> Mesh {
+        let mut mesh = Mesh::with_texture(texture);
+        let n = cells as u32 + 1;
+        for j in 0..n {
+            for i in 0..n {
+                let uv = Vec2::new(i as f32, j as f32) / cells as f32;
+                let p = part.min + uv * part.size();
+                mesh.vertices.push(egui::epaint::Vertex {
+                    pos: self.project(rect, p, height(uv)),
+                    uv: if texture == TextureId::default() {
+                        egui::epaint::WHITE_UV
+                    } else {
+                        uv.to_pos2()
+                    },
+                    color,
+                });
+                if i > 0 && j > 0 {
+                    let k = j * n + i;
+                    mesh.add_triangle(k - n - 1, k - n, k);
+                    mesh.add_triangle(k - n - 1, k, k - 1);
+                }
+            }
+        }
+        mesh
+    }
+
+    /// The device's cut-out photo. `sides` leaves out a keyboard's sides
+    /// while the photo is see-through, as they would show through it.
+    pub fn photo(
+        self,
+        painter: &Painter,
+        texture: TextureId,
+        rect: Rect,
+        body: Body,
+        sides: bool,
+        tint: Color32,
+    ) {
+        if self.is_flat() {
+            let all = Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0));
+            painter.image(texture, rect, all, tint);
+            return;
+        }
+        match body {
+            Body::Slab => {
+                let depth = rect.size().min_elem() * THICKNESS;
+                if sides {
+                    for k in (1..=SIDES).rev() {
+                        let back = k as f32 / SIDES as f32;
+                        // Darker towards the desk.
+                        let shade = tint.lerp_to_gamma(Color32::BLACK, 0.45 + 0.3 * back);
+                        painter.add(Shape::mesh(
+                            self.grid(rect, rect, texture, shade, |_| -depth * back),
+                        ));
+                    }
+                }
+                painter.add(Shape::mesh(self.grid(rect, rect, texture, tint, |_| 0.0)));
+            }
+            Body::Rounded => {
+                let top = rect.size().max_elem() * BACK;
+                painter.add(Shape::mesh(
+                    self.grid(rect, rect, texture, tint, |uv| top * back(uv)),
+                ));
+            }
+        }
+    }
+
+    /// A small picture lying on the device drawn in `rect`: `uv` of the
+    /// texture in `part`.
+    pub fn image(
+        self,
+        painter: &Painter,
+        texture: TextureId,
+        [rect, part]: [Rect; 2],
+        uv: Rect,
+        tint: Color32,
+    ) {
+        if self.is_flat() {
+            painter.image(texture, part, uv, tint);
+            return;
+        }
+        let mut mesh = self.cells(rect, part, 2, texture, tint, |_| 0.0);
+        for vertex in &mut mesh.vertices {
+            vertex.uv = uv.min + vertex.uv.to_vec2() * uv.size();
+        }
+        painter.add(Shape::mesh(mesh));
+    }
+
+    /// Words written on the device drawn in `rect`, centred in `at`.
+    pub fn text(self, painter: &Painter, rect: Rect, at: Pos2, text: String, size: f32) {
+        let colour = Color32::from_gray(150);
+        let galley = painter.layout_no_wrap(text, egui::FontId::proportional(size), colour);
+        let corner = at - galley.size() / 2.0;
+        if self.is_flat() {
+            painter.galley(corner, galley, colour);
+            return;
+        }
+        let ctx = painter.ctx();
+        let words = Shape::galley(corner, galley, colour);
+        let shape = egui::epaint::ClippedShape::new(Rect::EVERYTHING, words);
+        for primitive in ctx.tessellate(vec![shape], ctx.pixels_per_point()) {
+            if let egui::epaint::Primitive::Mesh(mut mesh) = primitive.primitive {
+                for vertex in &mut mesh.vertices {
+                    vertex.pos = self.project(rect, vertex.pos, 0.0);
+                }
+                painter.add(Shape::mesh(mesh));
+            }
+        }
+    }
+
+    /// The content of a keyboard's display: `glass` in black with the
+    /// `picture` on it, both on the leaning photo drawn in `rect`. False
+    /// without lean: nothing drawn.
+    pub fn screen(
+        self,
+        painter: &Painter,
+        rect: Rect,
+        glass: Rect,
+        picture: Option<(TextureId, Rect)>,
+    ) -> bool {
+        if self.is_flat() {
+            return false;
+        }
+        let flat = |_| 0.0;
+        let black = self.grid(rect, glass, TextureId::default(), Color32::BLACK, flat);
+        painter.add(Shape::mesh(black));
+        if let Some((texture, at)) = picture {
+            painter.add(Shape::mesh(self.grid(
+                rect,
+                at,
+                texture,
+                Color32::WHITE,
+                flat,
+            )));
+        }
+        true
+    }
+}
+
+/// Height of a mouse's back over its outline, 0 to 1, at `uv` in the photo:
+/// round across, longer and flatter from front to rear.
+fn back(uv: Vec2) -> f32 {
+    let c = uv * 2.0 - Vec2::splat(1.0);
+    (1.0 - c.x * c.x).max(0.0) * (1.0 - c.y.powi(4)).max(0.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const STAGE: Rect = Rect {
+        min: Pos2::ZERO,
+        max: Pos2::new(1200.0, 700.0),
+    };
+
+    fn photo(size: Vec2) -> Rect {
+        Rect::from_center_size(STAGE.center(), size)
+    }
+
+    #[test]
+    fn straight_with_the_pointer_in_the_middle() {
+        let tilt = towards(STAGE, STAGE.center());
+        assert!(tilt.is_flat());
+        let r = photo(Vec2::new(180.0, 320.0));
+        for z in [-30.0, 0.0, 50.0] {
+            for p in [r.min, r.center_top(), r.max] {
+                assert!(tilt.project(r, p, z).distance(p) < 0.01);
+            }
+        }
+    }
+
+    #[test]
+    fn the_side_under_the_pointer_goes_away() {
+        let r = photo(Vec2::new(800.0, 310.0));
+        let height = |t: Tilt, top: Pos2, bottom: Pos2| {
+            t.project(r, bottom, 0.0).y - t.project(r, top, 0.0).y
+        };
+        let right = towards(STAGE, STAGE.right_center());
+        assert!(
+            height(right, r.right_top(), r.right_bottom())
+                < height(right, r.left_top(), r.left_bottom())
+        );
+        let down = towards(STAGE, STAGE.center_bottom());
+        let width = |a: Pos2, b: Pos2| down.project(r, b, 0.0).x - down.project(r, a, 0.0).x;
+        assert!(width(r.left_bottom(), r.right_bottom()) < width(r.left_top(), r.right_top()));
+    }
+
+    /// A mouse must never look squashed: its proportions stay within a few
+    /// percent of the photo's, wherever the pointer is, even off the stage.
+    #[test]
+    fn proportions_are_kept() {
+        for size in [Vec2::new(180.0, 320.0), Vec2::new(800.0, 310.0)] {
+            let r = photo(size);
+            for x in [-500.0, 0.0, 600.0, 1200.0, 5000.0] {
+                for y in [-500.0, 0.0, 350.0, 700.0, 5000.0] {
+                    let t = towards(STAGE, pos2(x, y));
+                    let w = t.project(r, r.right_center(), 0.0).x
+                        - t.project(r, r.left_center(), 0.0).x;
+                    let h = t.project(r, r.center_bottom(), 0.0).y
+                        - t.project(r, r.center_top(), 0.0).y;
+                    let change = (w / h) / (size.x / size.y);
+                    assert!((0.95..1.05).contains(&change), "{size:?} {x} {y}: {change}");
+                }
+            }
+        }
+    }
+
+    /// What lies on the device turns with it, words included.
+    #[test]
+    fn what_is_on_the_device_leans_with_it() {
+        let rect = photo(Vec2::new(300.0, 390.0));
+        let part = Rect::from_min_size(rect.min, Vec2::splat(40.0));
+        let bounds = |tilt: Tilt| {
+            let ctx = egui::Context::default();
+            let out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                let painter = ui.ctx().debug_painter();
+                let uv = Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0));
+                tilt.image(&painter, TextureId::User(1), [rect, part], uv, Color32::RED);
+                tilt.text(&painter, rect, part.center(), "50%".into(), 14.0);
+            });
+            let all = out.shapes.iter().map(|s| s.shape.visual_bounding_rect());
+            all.filter(|r| r.is_positive()).collect::<Vec<_>>()
+        };
+        let flat = bounds(Tilt::default());
+        let leaning = Tilt(MAX);
+        let turned = bounds(leaning);
+        assert_eq!((flat.len(), turned.len()), (2, 2));
+        let to = leaning.project(rect, part.center(), 0.0);
+        assert!(to.distance(part.center()) > 5.0);
+        for (flat, turned) in flat.iter().zip(&turned) {
+            assert!(flat.center().distance(part.center()) < 3.0);
+            assert!(turned.center().distance(to) < 3.0);
+        }
+    }
+
+    #[test]
+    fn a_back_is_highest_in_the_middle_and_flat_on_the_outline() {
+        assert_eq!(back(Vec2::splat(0.5)), 1.0);
+        for edge in [
+            Vec2::new(0.0, 0.5),
+            Vec2::new(1.0, 0.5),
+            Vec2::new(0.5, 0.0),
+            Vec2::new(0.5, 1.0),
+        ] {
+            assert_eq!(back(edge), 0.0);
+        }
+    }
+}

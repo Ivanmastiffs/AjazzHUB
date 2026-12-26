@@ -27,15 +27,18 @@ use hub_i18n::tr;
 use hub_protocol::ops::{KeyAction, Layer};
 use layout::Part;
 use photo_view::PhotoView;
-use profile::{DeviceProfile, Element, ElementKind};
+use profile::{DeviceProfile, Element, ElementKind, PhotoAsset};
 
 /// Every device that has a photo profile. A new device is one more entry.
 /// Picks the colour `color` on every photo of `model`.
-pub fn set_color(model: hub_device::Model, color: &str) {
+pub fn set_color(model: Model, color: &str) {
     for p in profiles().into_iter().chain([&*aj179_pro::SIDE]) {
         if p.model == model {
             profile::set_color(&p.photo, color);
         }
+    }
+    if model == Model::GoxlrMini {
+        profile::set_color(&crate::goxlr::PHOTO, color);
     }
 }
 
@@ -45,6 +48,26 @@ pub fn profiles() -> [&'static DeviceProfile; 3] {
 
 pub fn profile_for(model: Model) -> Option<&'static DeviceProfile> {
     profiles().into_iter().find(|p| p.model == model)
+}
+
+/// The photo that stands for `model` on the home screen and flies to its
+/// page and back. Every device has one: a new model does not build without.
+pub fn photo_of(model: Model) -> &'static PhotoAsset {
+    match model {
+        Model::Ak820Pro => &ak820_pro::PROFILE.photo,
+        Model::Aj179Pro => &aj179_pro::PROFILE.photo,
+        Model::Ak33Rgb => &ak33_rgb::PROFILE.photo,
+        Model::GoxlrMini => &crate::goxlr::PHOTO,
+    }
+}
+
+/// The same, cut out.
+pub fn cutout_of(ctx: &egui::Context, model: Model) -> Option<photo_view::Cutout> {
+    match model {
+        // Its background is already transparent.
+        Model::GoxlrMini => crate::goxlr::picture(ctx),
+        _ => photo_view::cutout_texture(ctx, photo_of(model)),
+    }
 }
 
 pub enum Event {
@@ -91,10 +114,6 @@ impl ConfiguratorPage {
             keymaps::Event::Info(t) => Event::Info(t),
             keymaps::Event::Error(t) => Event::Error(t),
         })
-    }
-
-    pub fn profile(&self) -> &'static DeviceProfile {
-        self.profile
     }
 
     /// Where the photo sits on the page, once the page has been laid out.

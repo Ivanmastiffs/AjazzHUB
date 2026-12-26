@@ -29,6 +29,7 @@ eframe = { version = "0.38", default-features = false, features = ["glow", "defa
 hub-config.workspace = true
 hub-core.workspace = true
 hub-device.workspace = true
+hub-goxlr.workspace = true
 hub-protocol.workspace = true
 hub-imaging.workspace = true
 miniz_oxide = "0.8"
