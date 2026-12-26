@@ -163,7 +163,12 @@ impl Page {
     ];
 
     /// The pages of the AK33 RGB.
-    const AK33: [Page; 3] = [Page::Configurator, Page::Lighting, Page::Profiles];
+    const AK33: [Page; 4] = [
+        Page::Configurator,
+        Page::Lighting,
+        Page::Macros,
+        Page::Profiles,
+    ];
 
     /// The pages of the GoXLR Mini; its configurator is the mixer.
     const GOXLR: [Page; 5] = [
@@ -203,6 +208,7 @@ impl Page {
         Some(match self {
             Page::Configurator => ak33::Page::Configurator,
             Page::Lighting => ak33::Page::Lighting,
+            Page::Macros => ak33::Page::Macros,
             Page::Profiles => ak33::Page::Profiles,
             _ => return None,
         })

@@ -12,6 +12,7 @@ use crate::configurator::photo_view::{self, Mapping, PhotoView};
 use crate::configurator::profile::Element;
 use crate::keymaps::{key_capture, usage_name};
 use crate::lighting::{led_light, light};
+use crate::macro_page::{self, MacroPage};
 use crate::share::{self as files, Picked, Share};
 use crate::theme::palette;
 use crate::ui_kit as kit;
@@ -28,6 +29,7 @@ use hub_protocol::ops::Rgb;
 pub enum Page {
     Configurator,
     Lighting,
+    Macros,
     Profiles,
 }
 
@@ -37,20 +39,28 @@ enum Category {
     Default,
     Key,
     Media,
+    Macro,
     Disabled,
-    /// A macro or something else written with the original software.
+    /// Something else, written with other software.
     Kept,
 }
 
 impl Category {
-    const OFFERED: [Self; 4] = [Self::Default, Self::Key, Self::Media, Self::Disabled];
+    const OFFERED: [Self; 5] = [
+        Self::Default,
+        Self::Key,
+        Self::Media,
+        Self::Macro,
+        Self::Disabled,
+    ];
 
-    fn of(key: &Key, action: Action) -> Self {
+    fn of(kb: &Ak33, key: &Key, action: Action) -> Self {
         match action {
             Action::Key(u) if u == key.usage => Self::Default,
             Action::Key(_) => Self::Key,
             Action::Media(_) => Self::Media,
             Action::Disabled => Self::Disabled,
+            Action::Macro(n) if kb.macro_name(n).is_some() => Self::Macro,
             Action::Macro(_) | Action::Other(_) => Self::Kept,
         }
     }
@@ -60,6 +70,7 @@ impl Category {
             Self::Default => tr("Predefinita", "Default"),
             Self::Key => tr("Tasto", "Key"),
             Self::Media => tr("Multimedia", "Multimedia"),
+            Self::Macro => tr("Macro", "Macro"),
             Self::Disabled => tr("Disattivato", "Disabled"),
             Self::Kept => tr("Impostata con altro software", "Set with other software"),
         }
@@ -105,6 +116,7 @@ pub struct Pages {
     effects: Preview,
     /// Import and export of the active profile.
     transfer: Transfer,
+    macros: MacroPage,
 }
 
 impl Default for Pages {
@@ -123,6 +135,7 @@ impl Default for Pages {
             last_effect: Effect::Drift,
             effects: Preview::default(),
             transfer: Transfer::default(),
+            macros: MacroPage::default(),
         }
     }
 }
@@ -134,14 +147,16 @@ fn profile_name(index: u8) -> String {
     tr!("Profilo {}", "Profile {}", index + 1)
 }
 
-fn describe(key: &Key, action: Action) -> String {
+fn describe(kb: &Ak33, key: &Key, action: Action) -> String {
     match action {
         Action::Key(u) if u == key.usage => tr("Predefinita", "Default").into(),
         Action::Key(u) => usage_name(u),
         Action::Media(m) => m.name().into(),
         Action::Disabled => tr("Disattivato", "Disabled").into(),
-        Action::Macro(n) => tr!("Macro {}", "Macro {}", n + 1),
-        Action::Other(_) => Category::Kept.label().into(),
+        Action::Macro(n) if let Some(name) = kb.macro_name(n) => {
+            tr!("Macro «{name}»", "Macro “{name}”")
+        }
+        Action::Macro(_) | Action::Other(_) => Category::Kept.label().into(),
     }
 }
 
@@ -172,6 +187,12 @@ impl Pages {
         match page {
             Page::Configurator => self.configurator(ui, kb, snapshot),
             Page::Lighting => self.lighting(ui, kb, snapshot),
+            Page::Macros => {
+                return self.macros.ui(ui, kb, snapshot, true).map(|e| match e {
+                    macro_page::Event::Info(t) => Event::Info(t),
+                    macro_page::Event::Error(t) => Event::Error(t),
+                });
+            }
             Page::Profiles => return profiles(ui, kb, &mut self.transfer),
         }
         None
@@ -356,19 +377,19 @@ impl Pages {
         let of = (state.profile, key.id, current);
         let mut draft = self.draft.filter(|d| d.of == of).unwrap_or(Draft {
             of,
-            category: Category::of(key, current),
+            category: Category::of(kb, key, current),
             action: current,
             fresh: false,
         });
         kit::section(ui, tr("Funzione attuale", "Current function"), |ui| {
             ui.label(
-                RichText::new(describe(key, current))
+                RichText::new(describe(kb, key, current))
                     .font(crate::theme::semibold(16.0))
                     .color(palette(ui).text),
             );
         });
         kit::section(ui, tr("Modifica", "Edit"), |ui| {
-            edit_key(ui, key, &mut draft)
+            edit_key(ui, key, &mut draft, &kb.playable())
         });
         let factory = Action::Key(key.usage);
         let idle = !kb.busy();
@@ -626,7 +647,7 @@ impl Pages {
 }
 
 /// Category, then the choice it needs.
-fn edit_key(ui: &mut egui::Ui, key: &Key, draft: &mut Draft) {
+fn edit_key(ui: &mut egui::Ui, key: &Key, draft: &mut Draft, macros: &[(u8, String)]) {
     let before = draft.category;
     egui::ComboBox::from_id_salt(("ak33-key-category", key.id))
         .width(ui.available_width())
@@ -645,6 +666,10 @@ fn edit_key(ui: &mut egui::Ui, key: &Key, draft: &mut Draft) {
         draft.action = match draft.category {
             Category::Default | Category::Key => Action::Key(key.usage),
             Category::Media => Action::Media(Media::PlayPause),
+            // Without macros the key stays as it is.
+            Category::Macro => macros
+                .first()
+                .map_or(draft.of.2, |(n, _)| Action::Macro(*n)),
             Category::Disabled => Action::Disabled,
             Category::Kept => draft.action,
         };
@@ -659,6 +684,13 @@ fn edit_key(ui: &mut egui::Ui, key: &Key, draft: &mut Draft) {
         (Category::Media, Action::Media(media)) => {
             let options = Media::ALL.map(|m| (m, m.name()));
             kit::dropdown(ui, "ak33-key-media", media, &options);
+        }
+        (Category::Macro, _) if macros.is_empty() => {
+            kit::note(ui, tr("Nessuna macro.", "No macros."));
+        }
+        (Category::Macro, Action::Macro(n)) => {
+            let options: Vec<(u8, &str)> = macros.iter().map(|(i, l)| (*i, l.as_str())).collect();
+            kit::dropdown(ui, "ak33-key-macro", n, &options);
         }
         _ => {}
     }
@@ -902,9 +934,9 @@ impl Transfer {
     }
 
     /// The question before the profile on the keyboard is replaced.
-    fn confirm(&mut self, ui: &egui::Ui, kb: &mut Ak33) {
+    fn confirm(&mut self, ui: &egui::Ui, kb: &mut Ak33) -> Option<Event> {
         let (Some(import), Some(state)) = (&self.import, &kb.state) else {
-            return;
+            return None;
         };
         let mut text = tr!(
             "«{}» prende il posto di «{}»: luci e tasti verranno sostituiti.",
@@ -929,8 +961,9 @@ impl Transfer {
             && let Some(import) = self.import.take()
             && yes
         {
-            kb.import(&import);
+            return kb.import(&import).err();
         }
+        None
     }
 }
 
@@ -1018,6 +1051,5 @@ fn profiles(ui: &mut egui::Ui, kb: &mut Ak33, transfer: &mut Transfer) -> Option
             });
         })
     });
-    transfer.confirm(ui, kb);
-    event
+    transfer.confirm(ui, kb).or(event)
 }

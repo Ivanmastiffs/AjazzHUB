@@ -4,6 +4,9 @@
 //! Windows, read and not run (2026-12-23). What is marked HYPOTHESIS below is
 //! deduced and not stated by that code.
 //!
+//! The macros were read from the same code (2026-12-26) and not tried on a
+//! keyboard yet.
+//!
 //! # Frames
 //! 64-byte output reports with report ID `04` on the collection `FF1C:0092`;
 //! the keyboard answers each with a 64-byte input report:
@@ -18,12 +21,13 @@
 //! | 7 | 0; in the answer `FE` or `FF` is an error |
 //! | 8–63 | data |
 //!
-//! Changes to the configuration block, the keys and the colours go between
+//! Changes to the configuration block, the keys, the macros and the colours go between
 //! [`Command::Begin`] and [`Command::End`].
 //!
 //! The original also has a command that restarts the keyboard in firmware
 //! update mode. It is left out on purpose and [`Command`] cannot express it.
 
+use crate::ops::{Macro, MacroEvent};
 use hub_i18n::tr;
 use std::time::Duration;
 
@@ -50,6 +54,8 @@ pub enum Command {
     WriteConfig = 0x06,
     ReadKeys = 0x07,
     WriteKeys = 0x08,
+    ReadMacros = 0x09,
+    WriteMacros = 0x0A,
     /// The factory key map.
     ReadDefaultKeys = 0x0F,
     ReadColors = 0x10,
@@ -117,6 +123,8 @@ pub fn reply<'a>(request: &Frame, answer: &'a [u8]) -> Result<&'a [u8], ReplyErr
 pub const INFO_LEN: usize = 0x2C;
 pub const PROFILES: u8 = 3;
 const ACTIVE_PROFILE: usize = 0x0A;
+/// Room for the macros, in units of 128 bytes.
+const MACRO_ROOM: usize = 0x0B;
 
 /// The information block: read whole, written back whole with only the
 /// active profile changed.
@@ -140,6 +148,11 @@ impl Info {
 
     pub fn profile(&self) -> u8 {
         self.0[ACTIVE_PROFILE]
+    }
+
+    /// Bytes the keyboard has for its macros.
+    pub fn macro_room(&self) -> usize {
+        usize::from(self.0[MACRO_ROOM]) * 128
     }
 
     pub fn with_profile(mut self, profile: u8) -> Self {
@@ -600,7 +613,7 @@ pub enum Action {
     /// A HID keyboard usage, modifiers (`E0`–`E7`) included.
     Key(u8),
     Media(Media),
-    /// A macro stored on the keyboard with the original software.
+    /// A macro stored on the keyboard, by its position in [`Macros`].
     Macro(u8),
     /// Anything else: kept as it is, never offered.
     Other([u8; 3]),
@@ -785,9 +798,359 @@ pub fn key(id: &str) -> Option<&'static Key> {
     KEYS.iter().find(|k| k.id == id)
 }
 
+// ------------------------------------------------------------------ macros
+
+/// Fixed part of the macro area: `AA 55`, size of the whole area, number of
+/// macros, 1 when their names are stored, 8 unused bytes. The offset of each
+/// macro follows (all u16 LE), then the macros: number of steps (u16), times
+/// it is played, length of the name in UTF-16 units, the steps, the name.
+///
+/// A step is a u16 with the pause after it in 10 ms units (bits 0–11), its
+/// kind (12–14) and whether it is a release (15), then two bytes: `1, bit`
+/// for a modifier, `2, usage` for a key. That the pause comes after the step
+/// and not before is a HYPOTHESIS, from how the original lists them.
+const MACRO_HEAD: usize = 0x10;
+const MACRO_MAGIC: u16 = 0x55AA;
+const STEP_LEN: usize = 4;
+const KEYBOARD: u8 = 2;
+const RELEASE: u16 = 0x8000;
+const PAUSE_UNITS: u16 = 0x0FFF;
+/// Longest pause after a step.
+pub const MACRO_PAUSE_MAX: u16 = PAUSE_UNITS * 10;
+/// A key names its macro with one byte.
+pub const MACROS_MAX: usize = 255;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredMacro {
+    /// Empty when the keyboard has no name for it.
+    pub name: String,
+    /// Times it is played for each press.
+    pub times: u8,
+    pub events: Vec<MacroEvent>,
+}
+
+impl StoredMacro {
+    /// What the keyboard gives back for `m`: a loose pause joins the step
+    /// before it, pauses are in tens of milliseconds.
+    pub fn new(m: &Macro, times: u8) -> Self {
+        let steps: Vec<[u8; STEP_LEN]> = steps(&m.events);
+        Self {
+            name: m.name.clone(),
+            times: times.max(1),
+            events: steps.into_iter().map(event).collect(),
+        }
+    }
+}
+
+/// `(kind, value, release, pause)` of an event; `None` for a loose pause.
+fn parts(e: &MacroEvent) -> (Option<(u8, [u8; 2], bool)>, u16) {
+    let key = |usage| {
+        let [_, a, b] = Action::Key(usage).entry();
+        [a, b]
+    };
+    match *e {
+        MacroEvent::KeyDown { usage, delay_ms } => (Some((KEYBOARD, key(usage), false)), delay_ms),
+        MacroEvent::KeyUp { usage, delay_ms } => (Some((KEYBOARD, key(usage), true)), delay_ms),
+        MacroEvent::Other {
+            kind,
+            value,
+            down,
+            delay_ms,
+        } => (Some((kind & 7, value.to_le_bytes(), !down)), delay_ms),
+        // The library offers no mouse buttons for a keyboard.
+        MacroEvent::MouseDown { delay_ms: ms, .. }
+        | MacroEvent::MouseUp { delay_ms: ms, .. }
+        | MacroEvent::Delay { ms } => (None, ms),
+    }
+}
+
+fn steps(events: &[MacroEvent]) -> Vec<[u8; STEP_LEN]> {
+    let mut out: Vec<(u8, [u8; 2], bool, u16)> = Vec::new();
+    for e in events {
+        match parts(e) {
+            (Some((kind, value, release)), pause) => out.push((kind, value, release, pause)),
+            (None, pause) => {
+                if let Some(last) = out.last_mut() {
+                    last.3 = last.3.saturating_add(pause);
+                }
+            }
+        }
+    }
+    out.into_iter()
+        .map(|(kind, [a, b], release, pause)| {
+            let word = (pause / 10).min(PAUSE_UNITS)
+                | u16::from(kind) << 12
+                | if release { RELEASE } else { 0 };
+            let [lo, hi] = word.to_le_bytes();
+            [lo, hi, a, b]
+        })
+        .collect()
+}
+
+fn event([lo, hi, a, b]: [u8; STEP_LEN]) -> MacroEvent {
+    let word = u16::from_le_bytes([lo, hi]);
+    let delay_ms = (word & PAUSE_UNITS) * 10;
+    let down = word & RELEASE == 0;
+    let kind = (word >> 12 & 7) as u8;
+    let key = match Action::from_entry([2, a, b]) {
+        Action::Key(usage) if kind == KEYBOARD => Some(usage),
+        _ => None,
+    };
+    match (key, down) {
+        (Some(usage), true) => MacroEvent::KeyDown { usage, delay_ms },
+        (Some(usage), false) => MacroEvent::KeyUp { usage, delay_ms },
+        (None, _) => MacroEvent::Other {
+            kind,
+            value: u16::from_le_bytes([a, b]),
+            down,
+            delay_ms,
+        },
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("the macros do not fit in the device's memory")]
+pub struct NoRoom;
+
+/// Every macro on the keyboard, shared by the profiles.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Macros(pub Vec<StoredMacro>);
+
+impl Macros {
+    pub fn read_head() -> Vec<Frame> {
+        Self::read(MACRO_HEAD)
+    }
+
+    /// The first `size` bytes of the area.
+    pub fn read(size: usize) -> Vec<Frame> {
+        reads(Command::ReadMacros, 0, size, DATA_LEN)
+    }
+
+    /// Size of the area from its fixed part; `None` when no macros were ever
+    /// written, or the area cannot be one.
+    pub fn size(head: &[u8], room: usize) -> Option<usize> {
+        let size = usize::from(word(head, 2)?);
+        (word(head, 0)? == MACRO_MAGIC && (MACRO_HEAD..=room).contains(&size)).then_some(size)
+    }
+
+    /// `None` when the area is damaged.
+    pub fn from_bytes(data: &[u8]) -> Option<Self> {
+        if word(data, 0)? != MACRO_MAGIC {
+            return None;
+        }
+        let named = word(data, 6)? == 1;
+        (0..usize::from(word(data, 4)?))
+            .map(|i| {
+                let at = usize::from(word(data, MACRO_HEAD + i * 2)?);
+                let end = at + STEP_LEN + usize::from(word(data, at)?) * STEP_LEN;
+                let events = data
+                    .get(at + STEP_LEN..end)?
+                    .as_chunks::<STEP_LEN>()
+                    .0
+                    .iter()
+                    .map(|s| event(*s))
+                    .collect();
+                let units = if named { usize::from(data[at + 3]) } else { 0 };
+                let name: Vec<u16> = (0..units)
+                    .map(|n| word(data, end + n * 2))
+                    .collect::<Option<_>>()?;
+                Some(StoredMacro {
+                    name: String::from_utf16_lossy(&name),
+                    times: data[at + 2].max(1),
+                    events,
+                })
+            })
+            .collect::<Option<_>>()
+            .map(Self)
+    }
+
+    fn build(&self, named: bool, room: usize) -> Option<Vec<u8>> {
+        let named = named && self.0.iter().any(|m| !m.name.is_empty());
+        let mut out = vec![0u8; MACRO_HEAD + self.0.len() * 2];
+        for (i, m) in self.0.iter().enumerate() {
+            let at = u16::try_from(out.len()).ok()?.to_le_bytes();
+            out[MACRO_HEAD + i * 2..][..2].copy_from_slice(&at);
+            let steps = steps(&m.events);
+            let name: Vec<u16> = if named {
+                m.name.encode_utf16().take(255).collect()
+            } else {
+                Vec::new()
+            };
+            out.extend(u16::try_from(steps.len()).ok()?.to_le_bytes());
+            out.extend([m.times.max(1), name.len() as u8]);
+            out.extend(steps.concat());
+            out.extend(name.iter().flat_map(|u| u.to_le_bytes()));
+        }
+        let size = u16::try_from(out.len()).ok()?;
+        if out.len() > room || self.0.len() > MACROS_MAX {
+            return None;
+        }
+        for (at, v) in [
+            (0, MACRO_MAGIC),
+            (2, size),
+            (4, self.0.len() as u16),
+            (6, named.into()),
+        ] {
+            out[at..at + 2].copy_from_slice(&v.to_le_bytes());
+        }
+        Some(out)
+    }
+
+    /// The area. As in the original, the names are left out when only they
+    /// do not fit.
+    pub fn bytes(&self, room: usize) -> Result<Vec<u8>, NoRoom> {
+        self.build(true, room)
+            .or_else(|| self.build(false, room))
+            .ok_or(NoRoom)
+    }
+
+    /// Whether the names fit too.
+    pub fn names_fit(&self, room: usize) -> bool {
+        self.build(true, room).is_some()
+    }
+
+    /// The whole area, between [`begin`] and [`end`]; in the original the
+    /// key maps follow it.
+    pub fn write(&self, room: usize) -> Result<Vec<Frame>, NoRoom> {
+        Ok(writes(
+            Command::WriteMacros,
+            0,
+            &self.bytes(room)?,
+            DATA_LEN,
+        ))
+    }
+}
+
+fn word(data: &[u8], at: usize) -> Option<u16> {
+    Some(u16::from_le_bytes([*data.get(at)?, *data.get(at + 1)?]))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const ROOM: usize = 1024;
+
+    /// The macro of the original's tutorial: Q and A pressed and released.
+    fn qa() -> StoredMacro {
+        StoredMacro {
+            name: "Qà".into(),
+            times: 1,
+            events: vec![
+                MacroEvent::KeyDown {
+                    usage: 0x14,
+                    delay_ms: 50,
+                },
+                MacroEvent::KeyUp {
+                    usage: 0x14,
+                    delay_ms: 50,
+                },
+                MacroEvent::KeyDown {
+                    usage: 0xE1,
+                    delay_ms: 50,
+                },
+                MacroEvent::KeyUp {
+                    usage: 0xE1,
+                    delay_ms: 0,
+                },
+            ],
+        }
+    }
+
+    #[test]
+    fn the_macro_area_is_the_original_s() {
+        let bytes = Macros(vec![qa()]).bytes(ROOM).unwrap();
+        let expected = [
+            &[0xAA, 0x55, 0x2A, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0][..],
+            &[0x12, 0],
+            &[4, 0, 1, 2],
+            &[5, 0x20, 2, 0x14],
+            &[5, 0xA0, 2, 0x14],
+            &[5, 0x20, 1, 2],
+            &[0, 0xA0, 1, 2],
+            &[b'Q', 0, 0xE0, 0],
+        ]
+        .concat();
+        assert_eq!(bytes, expected);
+    }
+
+    #[test]
+    fn macros_come_back_as_written() {
+        let odd = StoredMacro {
+            name: String::new(),
+            times: 200,
+            events: vec![MacroEvent::Other {
+                kind: 4,
+                value: 0x81,
+                down: false,
+                delay_ms: MACRO_PAUSE_MAX,
+            }],
+        };
+        let empty = StoredMacro {
+            name: "vuota".into(),
+            times: 1,
+            events: vec![],
+        };
+        let all = Macros(vec![qa(), odd, empty]);
+        let bytes = all.bytes(ROOM).unwrap();
+        assert_eq!(Macros::size(&bytes[..MACRO_HEAD], ROOM), Some(bytes.len()));
+        assert_eq!(Macros::from_bytes(&bytes), Some(all));
+    }
+
+    #[test]
+    fn names_go_first_when_there_is_no_room() {
+        let all = Macros(vec![qa()]);
+        assert!(all.names_fit(42) && !all.names_fit(41));
+        let bare = all.bytes(41).unwrap();
+        assert_eq!(bare.len(), 38);
+        let back = Macros::from_bytes(&bare).unwrap();
+        assert_eq!(
+            (back.0[0].name.as_str(), &back.0[0].events),
+            ("", &qa().events)
+        );
+        assert_eq!(all.bytes(37), Err(NoRoom));
+    }
+
+    #[test]
+    fn a_loose_pause_joins_the_step_before() {
+        let m = Macro {
+            name: "x".into(),
+            events: vec![
+                MacroEvent::Delay { ms: 500 },
+                MacroEvent::KeyDown {
+                    usage: 4,
+                    delay_ms: 35,
+                },
+                MacroEvent::Delay { ms: 100 },
+            ],
+        };
+        assert_eq!(
+            StoredMacro::new(&m, 0),
+            StoredMacro {
+                name: "x".into(),
+                times: 1,
+                events: vec![MacroEvent::KeyDown {
+                    usage: 4,
+                    delay_ms: 130
+                }],
+            }
+        );
+    }
+
+    #[test]
+    fn a_damaged_macro_area_is_not_believed() {
+        let good = Macros(vec![qa()]).bytes(ROOM).unwrap();
+        assert_eq!(Macros::size(&[0xFF; MACRO_HEAD], ROOM), None);
+        assert_eq!(Macros::size(&good, good.len() - 1), None);
+        for n in 0..good.len() {
+            assert_eq!(Macros::from_bytes(&good[..n]), None, "{n}");
+        }
+        for (at, v) in [(4, 9), (0x10, 0xFF), (0x13, 0xFF)] {
+            let mut bad = good.clone();
+            bad[at] = v;
+            assert_eq!(Macros::from_bytes(&bad), None, "{at}");
+        }
+    }
 
     fn default_map() -> KeyMap {
         let mut slots = vec![[0u8; 3]; SLOTS];
@@ -983,12 +1346,14 @@ mod tests {
             KeyMap::read(0),
             KeyMap::read_default(),
             default.changes(&KeyMap(vec![[0; 3]; SLOTS]), 2),
+            Macros::read(ROOM),
+            Macros(vec![qa(); 9]).write(ROOM).unwrap(),
             Colors::read(),
             white.changes(&black),
         ]
         .concat();
         for f in all {
-            assert!(matches!(f[3], 1..=8 | 0x0F..=0x11), "{:02X}", f[3]);
+            assert!(matches!(f[3], 1..=0x0A | 0x0F..=0x11), "{:02X}", f[3]);
             assert!(usize::from(f[4]) <= DATA_LEN && f[7] == 0);
         }
     }

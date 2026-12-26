@@ -1,12 +1,14 @@
-//! An onboard profile as a file: lighting and keys. The keyboard cannot tell
-//! the macros written with the original software, so the keys that play one
-//! stay out. The per-key colours are one table for all the profiles: they
+//! An onboard profile as a file: lighting, keys and the macros they play,
+//! which the file numbers on its own. The per-key colours are one table for all the profiles: they
 //! are in the file only when the profile shows them.
 
-use super::Ak33;
 use super::link::State;
+use super::{Ak33, Event};
 use hub_i18n::tr;
-use hub_protocol::ak33::{Action, Colors, Config, Direction, Effect, KEYS, KeyMap, TeamColour};
+use hub_protocol::ak33::{
+    Action, Colors, Config, Direction, Effect, KEYS, KeyMap, StoredMacro, TeamColour,
+};
+use hub_protocol::ops::Macro;
 use serde_json::{Value, json};
 
 pub const DEVICE: &str = "AK33 RGB";
@@ -18,6 +20,8 @@ pub struct Import {
     lighting: Value,
     /// Only the keys that do something else than out of the box.
     keys: Vec<(&'static str, Action)>,
+    /// The macros the keys play; `Action::Macro` is a position in here.
+    macros: Vec<StoredMacro>,
     colors: Option<Vec<(&'static str, [u8; 3])>>,
 }
 
@@ -25,11 +29,19 @@ pub struct Import {
 pub fn export(state: &State) -> (Value, usize) {
     let c = state.config();
     let mut left = 0;
+    let mut played: Vec<u8> = Vec::new();
     let mut keys = json!({});
     let mut colors = json!({});
     for k in &KEYS {
         colors[k.id] = json!(state.colors.get(k));
         match state.keymap().action(k, &state.default_keys) {
+            Some(Action::Macro(n)) if usize::from(n) < state.macros.0.len() => {
+                let at = played.iter().position(|p| *p == n).unwrap_or_else(|| {
+                    played.push(n);
+                    played.len() - 1
+                });
+                keys[k.id] = json!(Action::Macro(at as u8).entry());
+            }
             Some(Action::Macro(_) | Action::Other(_)) => left += 1,
             Some(a) if a != Action::Key(k.usage) => keys[k.id] = json!(a.entry()),
             _ => {}
@@ -47,6 +59,20 @@ pub fn export(state: &State) -> (Value, usize) {
         },
         "keys": keys,
     });
+    if !played.is_empty() {
+        content["macros"] = played
+            .iter()
+            .map(|n| {
+                let m = &state.macros.0[usize::from(*n)];
+                let name = if m.name.is_empty() {
+                    format!("Macro {}", n + 1)
+                } else {
+                    m.name.clone()
+                };
+                json!({"name": name, "times": m.times, "events": m.events})
+            })
+            .collect();
+    }
     if c.effect() == Some(Effect::PerKey) {
         content["colors"] = colors;
     }
@@ -87,12 +113,26 @@ pub fn read(name: String, content: &Value) -> Result<Import, String> {
 fn understand(name: String, content: &Value) -> Option<Import> {
     let blank = Config::from_bytes(&[0; hub_protocol::ak33::CONFIG_LEN])?;
     lighting(&content["lighting"], blank)?;
+    let macros: Vec<StoredMacro> = match content.get("macros") {
+        None => Vec::new(),
+        Some(told) => told
+            .as_array()?
+            .iter()
+            .map(|m| {
+                let times = u8::try_from(m["times"].as_u64()?).ok()?;
+                let mut content: Macro = serde_json::from_value(m.clone()).ok()?;
+                content.name = content.name.chars().take(40).collect();
+                Some(StoredMacro::new(&content, times))
+            })
+            .collect::<Option<_>>()?,
+    };
     let told = content["keys"].as_object()?;
     let mut keys = Vec::new();
     for k in &KEYS {
         if let Some(entry) = told.get(k.id) {
             match Action::from_entry(three(entry)?) {
-                Action::Macro(_) | Action::Other(_) => return None,
+                Action::Macro(n) if usize::from(n) >= macros.len() => return None,
+                Action::Other(_) => return None,
                 action => keys.push((k.id, action)),
             }
         }
@@ -114,6 +154,7 @@ fn understand(name: String, content: &Value) -> Option<Import> {
         name,
         lighting: content["lighting"].clone(),
         keys,
+        macros,
         colors,
     })
 }
@@ -124,11 +165,17 @@ impl Import {
         self.colors.is_some()
     }
 
-    fn keymap(&self, now: &KeyMap, default: &KeyMap) -> KeyMap {
+    /// `places` says where each macro of the file is on the keyboard.
+    fn keymap(&self, now: &KeyMap, default: &KeyMap, places: &[u8]) -> KeyMap {
         let mut map = now.clone();
         for k in &KEYS {
             let told = self.keys.iter().find(|(id, _)| *id == k.id);
-            map.set(k, default, told.map_or(Action::Key(k.usage), |(_, a)| *a));
+            let action = match told {
+                Some((_, Action::Macro(n))) => Action::Macro(places[usize::from(*n)]),
+                Some((_, a)) => *a,
+                None => Action::Key(k.usage),
+            };
+            map.set(k, default, action);
         }
         map
     }
@@ -146,27 +193,30 @@ impl Import {
 
 impl Ak33 {
     /// Writes `import` over the active profile.
-    pub(super) fn import(&mut self, import: &Import) {
+    pub(super) fn import(&mut self, import: &Import) -> Result<(), Event> {
         let Some(s) = &self.state else {
-            return;
+            return Ok(());
         };
-        let map = import.keymap(s.keymap(), &s.default_keys);
         let colors = import.colors(&s.colors);
         let config = lighting(&import.lighting, *s.config());
-        self.set_keymap(map);
+        self.add_macros(&import.macros, |s, places| {
+            import.keymap(s.keymap(), &s.default_keys, places)
+        })?;
         self.set_colors(colors);
         if let Some(config) = config {
             self.set_config(config);
         }
+        Ok(())
     }
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
-    use hub_protocol::ak33::{CONFIG_LEN, Media, SLOTS, key};
+    use hub_protocol::ak33::{CONFIG_LEN, Macros, Media, SLOTS, key};
+    use hub_protocol::ops::MacroEvent;
 
-    fn state() -> State {
+    pub fn state() -> State {
         let mut slots = vec![[0u8; 3]; SLOTS];
         for (i, k) in KEYS.iter().enumerate().filter(|(_, k)| k.usage != 0) {
             slots[i] = Action::Key(k.usage).entry();
@@ -181,10 +231,12 @@ mod tests {
             keys: vec![map.clone(); 3],
             default_keys: map,
             colors: Colors::from_bytes(&[9; SLOTS * 3]).unwrap(),
+            macros: Macros::default(),
+            macro_room: 4096,
         }
     }
 
-    fn put(s: &mut State, id: &str, action: Action) {
+    pub fn put(s: &mut State, id: &str, action: Action) {
         let default = s.default_keys.clone();
         s.keys[1].set(key(id).unwrap(), &default, action);
     }
@@ -205,11 +257,45 @@ mod tests {
         let mut to = state();
         put(&mut to, "D", Action::Disabled);
         put(&mut from, "C", Action::Key(key("C").unwrap().usage));
-        let map = import.keymap(to.keymap(), &to.default_keys);
+        let map = import.keymap(to.keymap(), &to.default_keys, &[]);
         assert_eq!(map, from.keys[1], "D too is as in the file");
         assert_eq!(import.colors(&to.colors), from.colors);
         let config = lighting(&import.lighting, *to.config()).unwrap();
         assert_eq!(config, from.configs[1]);
+    }
+
+    #[test]
+    fn the_macros_played_go_with_the_keys() {
+        let m = |usage| StoredMacro {
+            name: format!("m{usage}"),
+            times: 3,
+            events: vec![MacroEvent::KeyDown {
+                usage,
+                delay_ms: 20,
+            }],
+        };
+        let mut from = state();
+        from.macros = Macros(vec![m(4), m(5), m(6)]);
+        put(&mut from, "C", Action::Macro(2));
+        put(&mut from, "D", Action::Macro(2));
+        put(&mut from, "E", Action::Macro(1));
+        let (content, left) = export(&from);
+        assert_eq!(left, 0);
+        let import = read("x".into(), &content).unwrap();
+        assert_eq!(import.macros, [m(5), m(6)]);
+
+        let mut kb = Ak33::new(&eframe::egui::Context::default());
+        let mut to = state();
+        to.macros = Macros(vec![m(9), m(5)]);
+        kb.edited = super::super::macros::Edited::of(&to.macros);
+        kb.state = Some(to);
+        assert!(kb.import(&import).is_ok());
+        let s = kb.state.unwrap();
+        assert_eq!(s.macros.0, [m(9), m(5), m(6)]);
+        let does = |id| s.keymap().action(key(id).unwrap(), &s.default_keys);
+        assert_eq!(does("C"), Some(Action::Macro(2)));
+        assert_eq!(does("D"), Some(Action::Macro(2)));
+        assert_eq!(does("E"), Some(Action::Macro(1)));
     }
 
     #[test]

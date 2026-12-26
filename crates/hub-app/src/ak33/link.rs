@@ -6,7 +6,7 @@ use eframe::egui;
 use hub_device::DetectedDevice;
 use hub_device::ak33::{Ak33Link, LinkError};
 use hub_i18n::tr;
-use hub_protocol::ak33::{Colors, Config, KeyMap, PROFILES};
+use hub_protocol::ak33::{Colors, Config, KeyMap, Macros, PROFILES};
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 /// What was read from the keyboard.
@@ -21,6 +21,9 @@ pub struct State {
     pub default_keys: KeyMap,
     /// Per-key colours, shared by the profiles.
     pub colors: Colors,
+    /// The macros, shared by the profiles, and the bytes there are for them.
+    pub macros: Macros,
+    pub macro_room: usize,
 }
 
 impl State {
@@ -37,6 +40,8 @@ pub enum Command {
     Config(u8, Config),
     Keys(u8, KeyMap),
     Colors(Colors),
+    /// The macros with every profile's keys, which name them by position.
+    Macros(Macros, Vec<KeyMap>),
     Profile(u8),
     /// Reads the lighting again: Fn shortcuts change it on the keyboard.
     Refresh,
@@ -139,12 +144,15 @@ fn load(link: &mut Ak33Link) -> Result<State, LinkError> {
     let configs = (0..PROFILES)
         .map(|p| link.config(p))
         .collect::<Result<_, _>>()?;
+    let (macros, macro_room) = link.macros()?;
     Ok(State {
         profile,
         configs,
         keys,
         default_keys,
         colors: link.colors()?,
+        macros,
+        macro_room,
     })
 }
 
@@ -173,6 +181,20 @@ fn handle(link: &mut Ak33Link, state: &mut State, command: Command) -> Result<bo
             let now = link.colors()?;
             let kept = now == wanted;
             state.colors = now;
+            kept
+        }
+        Command::Macros(wanted, keys) => {
+            let before = (0..PROFILES)
+                .map(|p| link.keys(p))
+                .collect::<Result<Vec<_>, _>>()?;
+            link.set_macros(&wanted, state.macro_room, &keys, &before)?;
+            let (now, room) = link.macros()?;
+            state.keys = (0..PROFILES)
+                .map(|p| link.keys(p))
+                .collect::<Result<_, _>>()?;
+            let kept = now.bytes(room) == wanted.bytes(room)
+                && state.keys.iter().zip(&keys).all(|(a, b)| a.same_keys(b));
+            state.macros = now;
             kept
         }
         Command::Profile(p) => {

@@ -34,11 +34,33 @@ const DELAY: u8 = 0x50;
 /// the original app writes).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum MacroEvent {
-    KeyDown { usage: u8, delay_ms: u16 },
-    KeyUp { usage: u8, delay_ms: u16 },
-    MouseDown { button: u8, delay_ms: u16 },
-    MouseUp { button: u8, delay_ms: u16 },
-    Delay { ms: u16 },
+    KeyDown {
+        usage: u8,
+        delay_ms: u16,
+    },
+    KeyUp {
+        usage: u8,
+        delay_ms: u16,
+    },
+    MouseDown {
+        button: u8,
+        delay_ms: u16,
+    },
+    MouseUp {
+        button: u8,
+        delay_ms: u16,
+    },
+    Delay {
+        ms: u16,
+    },
+    /// A step read from an AK33 RGB that is neither a key nor a pause, kept
+    /// as it is; the other devices play its pause only.
+    Other {
+        kind: u8,
+        value: u16,
+        down: bool,
+        delay_ms: u16,
+    },
 }
 
 fn record(delay: u16, code: u8, flags: u8) -> [u8; 4] {
@@ -54,7 +76,9 @@ impl MacroEvent {
             MacroEvent::KeyUp { usage, delay_ms } => (usage, KEY_UP, delay_ms),
             MacroEvent::MouseDown { button, delay_ms } => (button, MOUSE_DOWN, delay_ms),
             MacroEvent::MouseUp { button, delay_ms } => (button, MOUSE_UP, delay_ms),
-            MacroEvent::Delay { ms } => return vec![record(ms.max(MIN_DELAY_MS), 0, DELAY)],
+            MacroEvent::Delay { ms } | MacroEvent::Other { delay_ms: ms, .. } => {
+                return vec![record(ms.max(MIN_DELAY_MS), 0, DELAY)];
+            }
         };
         vec![
             record(0, code, flags),

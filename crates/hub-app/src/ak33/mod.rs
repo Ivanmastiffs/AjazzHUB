@@ -1,16 +1,17 @@
-//! The AK33 RGB keyboard: its pages (Configuratore, Luci, Profili) and the
+//! The AK33 RGB keyboard: its pages (Configuratore, Luci, Macro, Profili) and the
 //! state they share, organised as `crate::mouse`.
 //!
 //! - `link`  — the worker thread, the only code that talks to the keyboard;
-//! - `pages` — the three pages;
+//! - `pages` — the pages;
+//! - `macros` — the macro library behind the shared Macro page;
 //! - `preview` — the effects' movement on the photo;
 //! - `share` — a profile as a file.
 //!
 //! Everything lives on the keyboard and is read from it: nothing is saved
-//! here. Macros are not offered; a key that plays one written with the
-//! original software keeps it.
+//! here.
 
 mod link;
+mod macros;
 mod pages;
 mod preview;
 mod share;
@@ -41,6 +42,7 @@ pub struct Ak33 {
     retry_at: Option<Instant>,
     /// Changes sent and not finished.
     in_flight: usize,
+    edited: macros::Edited,
     pages: pages::Pages,
 }
 
@@ -53,6 +55,7 @@ impl Ak33 {
             problem: None,
             retry_at: None,
             in_flight: 0,
+            edited: macros::Edited::default(),
             pages: pages::Pages::default(),
         }
     }
@@ -61,6 +64,7 @@ impl Ak33 {
         self.worker = None;
         self.state = None;
         self.in_flight = 0;
+        self.edited = macros::Edited::default();
     }
 
     /// Follows the device list: starts the worker for a connected keyboard,
@@ -85,12 +89,16 @@ impl Ak33 {
 
         let mut event = None;
         let mut lost = false;
+        let mut done = Vec::new();
         if let Some(w) = &self.worker {
             while let Ok(reply) = w.rx.try_recv() {
                 match reply {
                     Reply::Loaded(s) => {
                         // While more changes wait, the pages keep showing
                         // what was asked for.
+                        if self.state.is_none() {
+                            self.edited = macros::Edited::of(&s.macros);
+                        }
                         if self.in_flight <= 1 || self.state.is_none() {
                             self.state = Some(*s);
                         }
@@ -98,6 +106,7 @@ impl Ak33 {
                     }
                     Reply::Done(result) => {
                         self.in_flight = self.in_flight.saturating_sub(1);
+                        done.push(result.is_ok());
                         event = Some(match result {
                             Ok(()) if self.in_flight == 0 => Event::Info(
                                 tr("Applicato alla periferica.", "Applied to the device.").into(),
@@ -112,6 +121,9 @@ impl Ak33 {
                     }
                 }
             }
+        }
+        for ok in done {
+            self.macros_done(ok);
         }
         if lost {
             self.drop_link();

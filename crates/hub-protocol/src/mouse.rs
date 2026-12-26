@@ -729,7 +729,7 @@ pub fn steps(events: &[MacroEvent]) -> Vec<MacroStep> {
             MacroEvent::KeyUp { usage, delay_ms } => (usage, false, delay_ms),
             MacroEvent::MouseDown { button, delay_ms } => (mouse_code(button), true, delay_ms),
             MacroEvent::MouseUp { button, delay_ms } => (mouse_code(button), false, delay_ms),
-            MacroEvent::Delay { ms } => {
+            MacroEvent::Delay { ms } | MacroEvent::Other { delay_ms: ms, .. } => {
                 if let Some(last) = out.last_mut() {
                     last.delay_ms = last.delay_ms.saturating_add(ms);
                 }

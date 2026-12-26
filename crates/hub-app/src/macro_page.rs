@@ -10,11 +10,14 @@ use eframe::egui::{self, Key, RichText};
 use hub_device::Snapshot;
 use hub_i18n::tr;
 use hub_protocol::ops::{Macro, MacroEvent, MacroSet};
+use std::ops::RangeInclusive;
 
 /// Pause between two recorded or added steps when none is given.
 const DEFAULT_DELAY_MS: u16 = 30;
 /// Longest pause kept by the recorder; a longer wait is shortened to this.
 const MAX_RECORDED_DELAY_MS: u16 = 5_000;
+/// Pauses in milliseconds, unless the device says otherwise.
+const PAUSES: RangeInclusive<u16> = hub_protocol::ops::macros::MIN_DELAY_MS..=60_000;
 
 pub enum Event {
     Info(String),
@@ -168,7 +171,7 @@ impl MacroPage {
                         "Writes are off: turn them on in Settings.",
                     ),
                 );
-            } else if let Some(reason) = blocked {
+            } else if let Some(reason) = blocked.or_else(|| editor.note()) {
                 kit::note(ui, &reason);
             }
         }
@@ -193,6 +196,9 @@ impl MacroPage {
             .as_ref()
             .is_some_and(|r| r.macro_index == index);
         let mut delete = false;
+        let pauses = editor.pauses();
+        let loose = editor.loose_pauses();
+        let mut times = editor.times(index).copied();
         kit::card(ui, |ui| {
             let p = palette(ui);
             let Some(m) = editor.macros_mut().macros.get_mut(index) else {
@@ -218,7 +224,7 @@ impl MacroPage {
                 }
             });
             ui.add_space(2.0);
-            let summary = summary(m);
+            let summary = summary(m, &pauses);
             ui.label(RichText::new(summary).small().color(p.text_secondary));
             if !used.is_empty() {
                 ui.label(
@@ -268,6 +274,14 @@ impl MacroPage {
                         modifiers: ui.input(|i| i.modifiers),
                     });
                 }
+                if let Some(times) = &mut times {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.add_enabled(!recording, egui::DragValue::new(times).range(1..=255));
+                        ui.label(
+                            RichText::new(tr("Ripetizioni", "Repeats")).color(p.text_secondary),
+                        );
+                    });
+                }
             });
             kit::divider(ui);
 
@@ -284,7 +298,7 @@ impl MacroPage {
                 .stick_to_bottom(recording)
                 .show(ui, |ui| {
                     for (i, e) in m.events.iter_mut().enumerate() {
-                        if event_row(ui, i, e, recording) {
+                        if event_row(ui, i, e, recording, &pauses) {
                             remove = Some(i);
                         }
                     }
@@ -327,7 +341,7 @@ impl MacroPage {
                             delay_ms: DEFAULT_DELAY_MS,
                         });
                     }
-                    if ui.button(tr("+ Pausa", "+ Delay")).clicked() {
+                    if loose && ui.button(tr("+ Pausa", "+ Delay")).clicked() {
                         m.events.push(MacroEvent::Delay { ms: 100 });
                     }
                     if ui
@@ -342,6 +356,9 @@ impl MacroPage {
                 });
             });
         });
+        if let (Some(new), Some(old)) = (times, editor.times(index)) {
+            *old = new;
+        }
         if delete {
             editor.delete(index);
             self.selected = if editor.macros().macros.is_empty() {
@@ -448,6 +465,22 @@ pub trait Library {
     /// Why the edits cannot be sent now.
     fn blocked(&self, snapshot: Option<&Snapshot>) -> Option<String>;
     fn apply(&mut self, snapshot: Option<&Snapshot>) -> Option<Event>;
+    /// How many times the macro is played, where the macro itself says it.
+    fn times(&mut self, _index: usize) -> Option<&mut u8> {
+        None
+    }
+    /// Pause after a step, in milliseconds.
+    fn pauses(&self) -> RangeInclusive<u16> {
+        PAUSES
+    }
+    /// A pause can be a step of its own.
+    fn loose_pauses(&self) -> bool {
+        true
+    }
+    /// Something to know about what is on the device.
+    fn note(&self) -> Option<String> {
+        None
+    }
 }
 
 impl Library for KeymapEditor {
@@ -494,18 +527,18 @@ fn list_row(ui: &mut egui::Ui, m: &Macro, used: &[String], selected: bool) -> eg
 
 fn steps_label(m: &Macro) -> String {
     match m.events.len() {
-        0 => "vuota".into(),
+        0 => tr("vuota", "empty").into(),
         1 => tr("1 passo", "1 step").into(),
         n => tr!("{n} passi", "{n} steps"),
     }
 }
 
 /// Steps and total duration.
-fn summary(m: &Macro) -> String {
+fn summary(m: &Macro, pauses: &RangeInclusive<u16>) -> String {
     if m.events.is_empty() {
         return steps_label(m);
     }
-    let total: u32 = m.events.iter().map(|e| u32::from(delay(e))).sum();
+    let total: u32 = m.events.iter().map(|e| u32::from(delay(e, pauses))).sum();
     tr!(
         "{}  ·  durata circa {} ms",
         "{}  ·  about {} ms long",
@@ -516,7 +549,13 @@ fn summary(m: &Macro) -> String {
 
 /// One event: what it does and its pause, editable. Returns true when the
 /// delete button was clicked.
-fn event_row(ui: &mut egui::Ui, i: usize, e: &mut MacroEvent, recording: bool) -> bool {
+fn event_row(
+    ui: &mut egui::Ui,
+    i: usize,
+    e: &mut MacroEvent,
+    recording: bool,
+    pauses: &RangeInclusive<u16>,
+) -> bool {
     let p = palette(ui);
     let mut remove = false;
     ui.horizontal(|ui| {
@@ -531,6 +570,14 @@ fn event_row(ui: &mut egui::Ui, i: usize, e: &mut MacroEvent, recording: bool) -
             MacroEvent::MouseDown { button, .. } => (tr("Premi", "Press"), mouse_name(button)),
             MacroEvent::MouseUp { button, .. } => (tr("Rilascia", "Release"), mouse_name(button)),
             MacroEvent::Delay { .. } => (tr("Pausa", "Delay"), String::new()),
+            MacroEvent::Other { down, .. } => (
+                if down {
+                    tr("Premi", "Press")
+                } else {
+                    tr("Rilascia", "Release")
+                },
+                tr("Altro comando", "Other command").into(),
+            ),
         };
         ui.label(RichText::new(verb).color(p.text_secondary));
         if !what.is_empty() {
@@ -548,7 +595,7 @@ fn event_row(ui: &mut egui::Ui, i: usize, e: &mut MacroEvent, recording: bool) -
             {
                 remove = true;
             }
-            let mut ms = delay(e);
+            let mut ms = delay(e, pauses);
             let label = if matches!(e, MacroEvent::Delay { .. }) {
                 "ms"
             } else {
@@ -559,7 +606,7 @@ fn event_row(ui: &mut egui::Ui, i: usize, e: &mut MacroEvent, recording: bool) -
                 .add_enabled(
                     !recording,
                     egui::DragValue::new(&mut ms)
-                        .range(hub_protocol::ops::macros::MIN_DELAY_MS..=60_000)
+                        .range(pauses.clone())
                         .speed(5.0),
                 )
                 .changed()
@@ -580,16 +627,17 @@ fn mouse_name(button: u8) -> String {
     }
 }
 
-/// Pause after a step, as the keyboard will play it (at least 10 ms).
-fn delay(e: &MacroEvent) -> u16 {
+/// Pause after a step, as the device will play it.
+fn delay(e: &MacroEvent, pauses: &RangeInclusive<u16>) -> u16 {
     let ms = match *e {
         MacroEvent::KeyDown { delay_ms, .. }
         | MacroEvent::KeyUp { delay_ms, .. }
         | MacroEvent::MouseDown { delay_ms, .. }
-        | MacroEvent::MouseUp { delay_ms, .. } => delay_ms,
+        | MacroEvent::MouseUp { delay_ms, .. }
+        | MacroEvent::Other { delay_ms, .. } => delay_ms,
         MacroEvent::Delay { ms } => ms,
     };
-    ms.max(hub_protocol::ops::macros::MIN_DELAY_MS)
+    ms.clamp(*pauses.start(), *pauses.end())
 }
 
 fn set_delay(e: &mut MacroEvent, ms: u16) {
@@ -597,7 +645,8 @@ fn set_delay(e: &mut MacroEvent, ms: u16) {
         MacroEvent::KeyDown { delay_ms, .. }
         | MacroEvent::KeyUp { delay_ms, .. }
         | MacroEvent::MouseDown { delay_ms, .. }
-        | MacroEvent::MouseUp { delay_ms, .. } => *delay_ms = ms,
+        | MacroEvent::MouseUp { delay_ms, .. }
+        | MacroEvent::Other { delay_ms, .. } => *delay_ms = ms,
         MacroEvent::Delay { ms: d } => *d = ms,
     }
 }
@@ -686,8 +735,10 @@ mod tests {
             usage: 4,
             delay_ms: 0,
         };
-        assert_eq!(delay(&e), 10);
+        assert_eq!(delay(&e, &PAUSES), 10);
+        assert_eq!(delay(&e, &(0..=100)), 0);
         set_delay(&mut e, 250);
-        assert_eq!(delay(&e), 250);
+        assert_eq!(delay(&e, &PAUSES), 250);
+        assert_eq!(delay(&e, &(0..=100)), 100);
     }
 }

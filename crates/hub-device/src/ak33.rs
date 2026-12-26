@@ -11,8 +11,8 @@ use crate::{DetectedDevice, ProtocolFamily, Support};
 use hub_hid::{ReportChannel, ReportError};
 use hub_i18n::tr;
 use hub_protocol::ak33::{
-    self as proto, Colors, Config, FRAME_LEN, Frame, Info, KeyMap, PAUSE, ReplyError, TIMEOUT,
-    TRIES,
+    self as proto, Colors, Config, FRAME_LEN, Frame, Info, KeyMap, Macros, PAUSE, ReplyError,
+    TIMEOUT, TRIES,
 };
 use std::time::Instant;
 
@@ -193,6 +193,38 @@ impl Ak33Link {
         before: &KeyMap,
     ) -> Result<(), LinkError> {
         self.write(&map.changes(before, profile))
+    }
+
+    /// The macros and the room for them. An area that was never written, or
+    /// that makes no sense, holds none.
+    pub fn macros(&mut self) -> Result<(Macros, usize), LinkError> {
+        let room = self.info()?.macro_room();
+        let head = self.read(&Macros::read_head())?;
+        let Some(size) = Macros::size(&head, room) else {
+            return Ok((Macros::default(), room));
+        };
+        let data = self.read(&Macros::read(size))?;
+        let macros = Macros::from_bytes(&data).unwrap_or_else(|| {
+            tracing::warn!("ak33: damaged macro area");
+            Macros::default()
+        });
+        Ok((macros, room))
+    }
+
+    /// Writes the macros, then what differs from `before` in every profile's
+    /// keys, in one go as the original: keys name macros by position.
+    pub fn set_macros(
+        &mut self,
+        macros: &Macros,
+        room: usize,
+        keys: &[KeyMap],
+        before: &[KeyMap],
+    ) -> Result<(), LinkError> {
+        let mut frames = macros.write(room).map_err(io)?;
+        for (p, (now, was)) in (0u8..).zip(keys.iter().zip(before)) {
+            frames.extend(now.changes(was, p));
+        }
+        self.write(&frames)
     }
 
     pub fn colors(&mut self) -> Result<Colors, LinkError> {
