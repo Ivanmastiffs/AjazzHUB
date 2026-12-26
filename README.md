@@ -48,6 +48,8 @@ I'm sharing it so other AJAZZ owners can use it too and, with your help, add sup
 | AJAZZ AJ179 PRO (mouse) | ✅ | ✅ (needs more testing) | status only |
 | AJAZZ AK33 RGB (keyboard) | ✅ (keys, lighting, macros, onboard profiles; macros not tested on hardware yet) | not tested | not tested |
 | TC-Helicon GoXLR Mini (audio mixer) | ✅ (new: mixer, lighting, routing, microphone and profiles, still being tested; the app downloads and installs the TC-Helicon driver when it is missing) | — | — |
+| Logitech G435 LIGHTSPEED (headset) | — | ✅ (new, still being tested: volumes, microphone test, battery) | battery and volumes; needs more testing |
+| Elgato Stream Deck Mini | ✅ (new, not tested on the real keys yet: keys, pages, folders, profiles, plugins) | — | — |
 
 Is your AJAZZ device missing? See [CONTRIBUTING.md](CONTRIBUTING.md). Adding a new device is the main way to help.
 
@@ -105,6 +107,8 @@ The only network requests are the update checks, which you can turn off in Setti
 - the manufacturer's server (`api2.rongyuan.tech`, the one the official mouse app uses) is asked for the latest firmware. The request contains only the model number;
 - with a GoXLR Mini connected, the GoXLR Utility server (`utility.frostycoolslug.com`) is asked for its list of the latest firmware and, when the TC-Helicon driver is missing, for the driver's setup.
 
+With a Stream Deck, opening its Plugins page also reads the public plugin catalogue of the OpenAction project (`openactionapi.github.io`); a plugin is downloaded from its author's page only when you press Install. A plugin is a program of its own and may use the network as it likes: install only those you trust.
+
 As with any internet request, these servers see your IP address.
 
 ## Trademarks and images
@@ -114,6 +118,8 @@ AJAZZ HUB is an independent, community project. It is **not affiliated with, end
 **AJAZZ**, the **AJAZZ logo**, product names (for example *AK820 Pro* and *AJ179 PRO*) and the **product photographs** shown in the app and in this repository are the **property of their respective owners**. They are used only to identify the devices the software works with. The project claims no ownership of them, and the open-source licence below does **not** cover them. See [NOTICE](NOTICE).
 
 **GoXLR** and **TC-Helicon** are trademarks of their respective owners, and this project is not affiliated with them. The photos of the GoXLR Mini belong to TC-Helicon and are not covered by the licence below. The drawing of the mixer, and the way the device is controlled, come from [GoXLR Utility](https://github.com/GoXLR-on-Linux/goxlr-utility) (MIT License, © Craig McLure, Nathan Adams), which is not affiliated with this project either.
+
+**Logitech**, **LIGHTSPEED**, **Elgato** and **Stream Deck** are trademarks of their respective owners, and this project is not affiliated with them. The photos of the G435 and of the Stream Deck Mini belong to their owners and are not covered by the licence below. See [NOTICE](NOTICE).
 
 If you represent AJAZZ or another owner and want any material changed or removed, please open an issue.
 
@@ -137,5 +143,7 @@ I prodotti AJAZZ mi sono sempre piaciuti: tastiere e mouse ben costruiti, belli 
 **Progetto non ufficiale.** AJAZZ HUB è un progetto indipendente: **non è affiliato, approvato, sponsorizzato o supportato da AJAZZ**. AJAZZ, il logo AJAZZ, i nomi dei prodotti e le fotografie dei prodotti presenti nell'app e nel repository sono **di proprietà dei rispettivi titolari**. Sono usati solo per identificare le periferiche compatibili e non sono coperti dalla licenza del codice.
 
 Dalla versione 1.0.7 l'app comanda anche il mixer **GoXLR Mini** di TC-Helicon: volumi, luci, instradamento, microfono e profili. È una parte nuova, ancora in fase di test. Se il driver TC-Helicon manca, l'app lo scarica e lo installa; Windows chiede il permesso.
+
+Con la 1.0.9 si aggiungono le cuffie **Logitech G435 LIGHTSPEED** (volumi, prova del microfono, batteria) e **Elgato Stream Deck Mini** (tasti, pagine, cartelle, profili e plugin). Sono parti nuove, ancora in fase di test: i tasti dello Stream Deck non sono ancora stati provati sul dispositivo vero. La pagina Plugin legge da internet il catalogo pubblico del progetto OpenAction e scarica un plugin, dalla pagina del suo autore, solo quando premi Installa. Un plugin è un programma: installa solo quelli di cui ti fidi. Logitech, Elgato e Stream Deck sono marchi dei rispettivi proprietari e il progetto non è affiliato con loro.
 
 Vuoi aggiungere la tua periferica AJAZZ? Leggi [CONTRIBUTING.md](CONTRIBUTING.md).

@@ -45,5 +45,37 @@ server.
 "TC-Helicon" and "GoXLR" are trademarks of their respective owners. This
 project is not affiliated with them or with the GoXLR Utility project.
 
+LOGITECH G435
+The photos crates/hub-app/assets/g435/g435-photo.png, g435-blue-photo.png and
+g435-white-photo.png are Logitech's own, from the product page
+(www.logitechg.com, G435): only cropped, the first also made smaller. They
+belong to their owner and are not covered by the licences of this project.
+The messages that read the battery through the receiver, and the curve from
+voltage to charge (crates/hub-device/src/g435.rs), come from
+logitech-g435-battery (github.com/deddroid/logitech-g435-battery), MIT
+License, Copyright (c) 2026 deddroid, after the research published by endes.
+"Logitech" and "LIGHTSPEED" are trademarks of their owner. This project is
+not affiliated with it.
+
+ELGATO STREAM DECK MINI
+The photo crates/hub-app/assets/streamdeck/streamdeck-mini-photo.png is
+a photo of the product found on the web, supplied without its background and
+with empty keys; its source is not known. It belongs to its owner and is not
+covered by the licences of this project. The messages to the device
+(crates/hub-device/src/streamdeck.rs) follow the documentation Elgato
+publishes (docs.elgato.com/streamdeck/hid), checked against
+python-elgato-streamdeck by Dean Camera
+(github.com/abcminiuser/python-elgato-streamdeck). The app contains no code,
+icons or sounds of Elgato's program; it can read the profiles the user saved
+with it, without changing them. Plugins made for that program run through the
+messages Elgato documents for them (docs.elgato.com/streamdeck/sdk), with code
+written for this project. No plugin comes with the app: each belongs to its
+author, and those protected by Elgato are refused. The store in the app reads,
+when it is opened, the public catalogue of the OpenAction project
+(github.com/OpenActionAPI/plugins) and downloads each plugin from the page of
+its author; neither the catalogue nor its icons are copied in this project.
+"Elgato" and "Stream Deck" are trademarks of their owner. This project is
+not affiliated with it.
+
 If you are a rights holder and want any of this material changed or
 removed, please open an issue in the repository.
