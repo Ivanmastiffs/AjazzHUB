@@ -1231,8 +1231,11 @@ impl eframe::App for HubApp {
         if !device_ready && self.page.needs_device() {
             self.page = Page::Launcher;
         }
-        self.goxlr
-            .set_open(self.focused == Model::GoxlrMini && self.page.needs_device());
+        self.goxlr.set_open(match self.page {
+            // Its faders move there too.
+            Page::Launcher => true,
+            page => self.focused == Model::GoxlrMini && page.needs_device(),
+        });
         let shown = self.page;
         // Pages without the device bars: home and the app settings.
         let launcher = matches!(self.page, Page::Launcher | Page::Settings);
@@ -1630,7 +1633,7 @@ impl HubApp {
                 let screen = self.display.screen(ui);
                 match self
                     .launcher
-                    .ui(ui, self.devices.snapshot(), self.goxlr.present(), screen)
+                    .ui(ui, self.devices.snapshot(), &self.goxlr, screen)
                 {
                     Some(launcher::Action::Configure(from, model)) => {
                         self.focused = model;
@@ -1867,32 +1870,37 @@ impl HubApp {
         let home = if flight.back { e } else { 1.0 - e };
         let mut lean = home;
         let mut drawing = 0.0;
+        let drawn = self.focused == Model::GoxlrMini && self.goxlr.is_drawn();
         if flight.appear {
             painter.set_opacity(home_in(t));
         } else if place.is_none() {
             // The page has nowhere for it.
             painter.set_opacity(home);
-        } else if self.focused == Model::GoxlrMini {
-            // Its page has the board drawn with its lights: near the page
+        } else if self.focused == Model::GoxlrMini && !drawn {
+            // Its page has the board drawn: near the page
             // the photo turns into it, once straight.
             let photo;
             (lean, drawing, photo) = into_drawing(home);
             painter.set_opacity(photo);
         }
         let tilt = crate::tilt::current(&ctx).scaled(lean);
-        tilt.photo(
-            &painter,
-            cut.texture.id(),
-            rect,
-            asset.body(),
-            !flight.appear,
-            egui::Color32::WHITE,
-        );
+        if drawn {
+            self.goxlr.paint(&painter, rect, tilt, !flight.appear);
+        } else {
+            tilt.photo(
+                &painter,
+                cut.texture.id(),
+                rect,
+                asset.body(),
+                !flight.appear,
+                egui::Color32::WHITE,
+            );
+        }
         if drawing > 0.0 {
-            let mut over = ui.new_child(egui::UiBuilder::new().layer_id(layer).max_rect(rect));
-            over.set_clip_rect(ctx.content_rect());
+            let mut over = painter.clone();
             over.set_opacity(drawing);
-            self.goxlr.over_photo(&mut over, rect);
+            let straight = crate::tilt::Tilt::default();
+            self.goxlr.paint(&over, rect, straight, false);
         }
         // The display keeps showing its content during the flight.
         let screen = self.display.screen(ui);

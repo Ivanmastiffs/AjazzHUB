@@ -101,11 +101,24 @@ impl Tilt {
         color: Color32,
         height: impl Fn(Vec2) -> f32,
     ) -> Mesh {
+        self.cells(rect, part, GRID, texture, color, height)
+    }
+
+    /// The same, in as many cells a side as asked.
+    fn cells(
+        self,
+        rect: Rect,
+        part: Rect,
+        cells: usize,
+        texture: TextureId,
+        color: Color32,
+        height: impl Fn(Vec2) -> f32,
+    ) -> Mesh {
         let mut mesh = Mesh::with_texture(texture);
-        let n = GRID as u32 + 1;
+        let n = cells as u32 + 1;
         for j in 0..n {
             for i in 0..n {
-                let uv = Vec2::new(i as f32, j as f32) / GRID as f32;
+                let uv = Vec2::new(i as f32, j as f32) / cells as f32;
                 let p = part.min + uv * part.size();
                 mesh.vertices.push(egui::epaint::Vertex {
                     pos: self.project(rect, p, height(uv)),
@@ -162,6 +175,49 @@ impl Tilt {
                 painter.add(Shape::mesh(
                     self.grid(rect, rect, texture, tint, |uv| top * back(uv)),
                 ));
+            }
+        }
+    }
+
+    /// A small picture lying on the device drawn in `rect`: `uv` of the
+    /// texture in `part`.
+    pub fn image(
+        self,
+        painter: &Painter,
+        texture: TextureId,
+        [rect, part]: [Rect; 2],
+        uv: Rect,
+        tint: Color32,
+    ) {
+        if self.is_flat() {
+            painter.image(texture, part, uv, tint);
+            return;
+        }
+        let mut mesh = self.cells(rect, part, 2, texture, tint, |_| 0.0);
+        for vertex in &mut mesh.vertices {
+            vertex.uv = uv.min + vertex.uv.to_vec2() * uv.size();
+        }
+        painter.add(Shape::mesh(mesh));
+    }
+
+    /// Words written on the device drawn in `rect`, centred in `at`.
+    pub fn text(self, painter: &Painter, rect: Rect, at: Pos2, text: String, size: f32) {
+        let colour = Color32::from_gray(150);
+        let galley = painter.layout_no_wrap(text, egui::FontId::proportional(size), colour);
+        let corner = at - galley.size() / 2.0;
+        if self.is_flat() {
+            painter.galley(corner, galley, colour);
+            return;
+        }
+        let ctx = painter.ctx();
+        let words = Shape::galley(corner, galley, colour);
+        let shape = egui::epaint::ClippedShape::new(Rect::EVERYTHING, words);
+        for primitive in ctx.tessellate(vec![shape], ctx.pixels_per_point()) {
+            if let egui::epaint::Primitive::Mesh(mut mesh) = primitive.primitive {
+                for vertex in &mut mesh.vertices {
+                    vertex.pos = self.project(rect, vertex.pos, 0.0);
+                }
+                painter.add(Shape::mesh(mesh));
             }
         }
     }
@@ -260,6 +316,34 @@ mod tests {
                     assert!((0.95..1.05).contains(&change), "{size:?} {x} {y}: {change}");
                 }
             }
+        }
+    }
+
+    /// What lies on the device turns with it, words included.
+    #[test]
+    fn what_is_on_the_device_leans_with_it() {
+        let rect = photo(Vec2::new(300.0, 390.0));
+        let part = Rect::from_min_size(rect.min, Vec2::splat(40.0));
+        let bounds = |tilt: Tilt| {
+            let ctx = egui::Context::default();
+            let out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                let painter = ui.ctx().debug_painter();
+                let uv = Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0));
+                tilt.image(&painter, TextureId::User(1), [rect, part], uv, Color32::RED);
+                tilt.text(&painter, rect, part.center(), "50%".into(), 14.0);
+            });
+            let all = out.shapes.iter().map(|s| s.shape.visual_bounding_rect());
+            all.filter(|r| r.is_positive()).collect::<Vec<_>>()
+        };
+        let flat = bounds(Tilt::default());
+        let leaning = Tilt(MAX);
+        let turned = bounds(leaning);
+        assert_eq!((flat.len(), turned.len()), (2, 2));
+        let to = leaning.project(rect, part.center(), 0.0);
+        assert!(to.distance(part.center()) > 5.0);
+        for (flat, turned) in flat.iter().zip(&turned) {
+            assert!(flat.center().distance(part.center()) < 3.0);
+            assert!(turned.center().distance(to) < 3.0);
         }
     }
 

@@ -16,6 +16,7 @@ use crate::configurator::photo_view;
 use crate::configurator::profile::{DeviceProfile, PhotoAsset};
 use crate::configurator::profile_for;
 use crate::devices::connection_present;
+use crate::goxlr::Goxlr;
 use crate::theme::{self, palette};
 use crate::tilt::{Body, Tilt};
 use crate::ui_kit::{self, Icon};
@@ -408,8 +409,8 @@ impl Launcher {
         &mut self,
         ui: &mut egui::Ui,
         snapshot: Option<&Snapshot>,
-        // A GoXLR Mini is there too (it is not in the snapshot).
-        goxlr: bool,
+        // A GoXLR Mini may be there too (it is not in the snapshot).
+        goxlr: &Goxlr,
         screen: photo_view::Screen,
     ) -> Option<Action> {
         let p = palette(ui);
@@ -457,7 +458,7 @@ impl Launcher {
             return action;
         };
         let mut entries = entries(snapshot);
-        if goxlr {
+        if goxlr.present() {
             entries.push(goxlr_entry());
         }
         if entries.is_empty() {
@@ -605,6 +606,7 @@ impl Launcher {
                     spot,
                     tilt,
                     screen,
+                    goxlr,
                     in_focus && entry.model.is_some() && self.hidden == entry.model,
                     self.rise.unwrap_or(1.0),
                 );
@@ -818,6 +820,7 @@ fn device(
     spot: Spot,
     tilt: Tilt,
     screen: photo_view::Screen,
+    goxlr: &Goxlr,
     hide_photo: bool,
     rise: f32,
 ) -> (Option<DeviceClick>, Rect, Backdrop, Option<Rect>) {
@@ -940,6 +943,12 @@ fn device(
         crate::theme::anim(0.25),
     ));
     match texture {
+        // As on its pages, with its faders where they are.
+        _ if entry.model == Some(Model::GoxlrMini) && goxlr.is_drawn() => {
+            let mut faded = photo.clone();
+            faded.multiply_opacity(opacity);
+            goxlr.paint(&faded, drawn, tilt, focused);
+        }
         Some(cut) => {
             tilt.photo(
                 &photo,
