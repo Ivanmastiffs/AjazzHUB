@@ -110,9 +110,10 @@ fn page_photo_id() -> egui::Id {
     egui::Id::unique("page-photo-rect")
 }
 
-/// Records where a device page drew the cut-out photo this frame, so that
-/// leaving for the home screen can fly it back from there.
-fn remember_page_photo(ctx: &egui::Context, rect: Rect) {
+/// Records where a device page has its photo this frame, drawn or hidden:
+/// there it lands from the home screen, and from there it flies back. A
+/// page that draws its device in its own way calls this too.
+pub fn remember_page_photo(ctx: &egui::Context, rect: Rect) {
     let frame = ctx.cumulative_frame_nr();
     ctx.data_mut(|d| d.insert_temp(page_photo_id(), (rect, frame)));
 }
@@ -127,7 +128,8 @@ pub fn set_photo_hidden(ctx: &egui::Context, hidden: bool) {
     ctx.data_mut(|d| d.insert_temp(photo_hidden_id(), hidden));
 }
 
-fn photo_hidden(ctx: &egui::Context) -> bool {
+/// The photo is flying: the page leaves its place empty.
+pub fn photo_hidden(ctx: &egui::Context) -> bool {
     ctx.data(|d| d.get_temp::<bool>(photo_hidden_id()))
         .unwrap_or(false)
 }
@@ -479,6 +481,7 @@ impl<'a> PhotoView<'a> {
         // The whole photo is decoded only when there is no cut-out.
         let full = || texture(ui.ctx(), photo);
         match cut.map(Ok).or_else(|| full().map(Err)) {
+            Some(Ok(_)) if hidden => remember_page_photo(ui.ctx(), image_rect),
             _ if hidden => {}
             Some(Ok(cut)) => {
                 egui::Image::from_texture(&cut.texture).paint_at(ui, image_rect);
@@ -736,6 +739,28 @@ pub fn paint_screen(painter: &Painter, m: &Mapping, e: &Element, screen: Screen)
     let radius = CornerRadius::from((glass.height() * 0.06).clamp(1.0, 6.0));
     painter.rect_filled(glass, radius, Color32::BLACK);
     paint_screen_content(painter, image, screen);
+}
+
+/// [`paint_screen`] on a device leaning after the pointer.
+pub fn paint_leaning_screen(
+    painter: &Painter,
+    m: &Mapping,
+    e: &Element,
+    screen: Screen,
+    tilt: crate::tilt::Tilt,
+) {
+    let glass = m.bounds(e);
+    let side = glass.width().min(glass.height()) * 0.92;
+    let picture = match screen {
+        Screen::Picture(tex) => Some((
+            tex,
+            Rect::from_center_size(glass.center(), Vec2::splat(side)),
+        )),
+        Screen::Empty => None,
+    };
+    if !tilt.screen(painter, m.image_rect, glass, picture) {
+        paint_screen(painter, m, e, screen);
+    }
 }
 
 /// The custom picture of the TFT display, for the previews: a frame of the

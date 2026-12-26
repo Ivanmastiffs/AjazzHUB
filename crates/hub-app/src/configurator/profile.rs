@@ -237,6 +237,15 @@ pub fn set_color(photo: &PhotoAsset, color: &str) {
 }
 
 impl PhotoAsset {
+    /// How it leans on the home screen: only a mouse is not a rectangle.
+    pub fn body(&self) -> crate::tilt::Body {
+        if self.body_radius.is_some() {
+            crate::tilt::Body::Slab
+        } else {
+            crate::tilt::Body::Rounded
+        }
+    }
+
     /// Width / height of the shown (cropped) area, in pixels.
     pub fn crop_aspect(&self) -> f32 {
         (self.crop.width() * self.size[0] as f32) / (self.crop.height() * self.size[1] as f32)
