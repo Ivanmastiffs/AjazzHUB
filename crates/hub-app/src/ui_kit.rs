@@ -148,6 +148,27 @@ pub fn section_title(ui: &mut egui::Ui, title: &str) {
     ui.add_space(6.0);
 }
 
+/// A name on the left and its control on the right, on one line.
+pub fn with_label<R>(
+    ui: &mut egui::Ui,
+    label: &str,
+    control: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
+    let color = palette(ui).text_secondary;
+    ui.allocate_ui_with_layout(
+        Vec2::new(ui.available_width(), 28.0),
+        Layout::right_to_left(Align::Center),
+        |ui| {
+            let out = control(ui);
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                ui.add(egui::Label::new(RichText::new(label).color(color)).truncate());
+            });
+            out
+        },
+    )
+    .inner
+}
+
 /// Settings line: title and optional description on the left, control on the right.
 pub fn setting_row(
     ui: &mut egui::Ui,
@@ -1131,6 +1152,8 @@ pub enum Icon {
     Profiles,
     Light,
     Sliders,
+    ChevronUp,
+    ChevronDown,
     ChevronLeft,
     ChevronRight,
     ArrowLeft,
@@ -1176,6 +1199,14 @@ pub fn paint_icon(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
                     StrokeKind::Middle,
                 );
             }
+        }
+        Icon::ChevronUp => {
+            painter.line_segment([at(4.0, 11.0), at(9.0, 6.0)], stroke);
+            painter.line_segment([at(9.0, 6.0), at(14.0, 11.0)], stroke);
+        }
+        Icon::ChevronDown => {
+            painter.line_segment([at(4.0, 7.0), at(9.0, 12.0)], stroke);
+            painter.line_segment([at(9.0, 12.0), at(14.0, 7.0)], stroke);
         }
         Icon::ChevronLeft => {
             painter.line_segment([at(11.0, 4.0), at(6.0, 9.0)], stroke);

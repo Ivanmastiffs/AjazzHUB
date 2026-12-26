@@ -6,6 +6,7 @@ use crate::configurator::{self, ConfiguratorPage};
 use crate::device_settings;
 use crate::devices::{self, DevicesState};
 use crate::display::DisplayPage;
+use crate::goxlr::{self, Goxlr};
 use crate::launcher::{self, Launcher};
 use crate::lighting::{self, LightingPage};
 use crate::macro_page::{self, MacroPage};
@@ -112,6 +113,9 @@ enum Page {
     Profiles,
     /// DPI levels and polling rate (mouse).
     Pointer,
+    /// Microphone and routing of the sound (GoXLR Mini).
+    Microphone,
+    Routing,
     /// Settings of the device (in the device bar).
     DeviceSettings,
     /// Settings of the app, from the home screen's gear: no device bar.
@@ -161,17 +165,28 @@ impl Page {
     /// The pages of the AK33 RGB.
     const AK33: [Page; 3] = [Page::Configurator, Page::Lighting, Page::Profiles];
 
+    /// The pages of the GoXLR Mini; its configurator is the mixer.
+    const GOXLR: [Page; 6] = [
+        Page::Configurator,
+        Page::Microphone,
+        Page::Routing,
+        Page::Lighting,
+        Page::Profiles,
+        Page::DeviceSettings,
+    ];
+
     /// The pages of `model`.
     fn of(model: Model) -> &'static [Page] {
         match model {
             Model::Ak820Pro => &Self::DEVICE,
             Model::Ak33Rgb => &Self::AK33,
             Model::Aj179Pro => &Self::MOUSE,
+            Model::GoxlrMini => &Self::GOXLR,
         }
     }
 
     fn needs_device(self) -> bool {
-        Self::DEVICE.contains(&self) || Self::MOUSE.contains(&self)
+        Self::DEVICE.contains(&self) || Self::MOUSE.contains(&self) || Self::GOXLR.contains(&self)
     }
 
     fn mouse_page(self) -> Option<mouse::Page> {
@@ -194,16 +209,39 @@ impl Page {
         })
     }
 
+    fn goxlr_page(self) -> Option<goxlr::Page> {
+        Some(match self {
+            Page::Configurator => goxlr::Page::Mixer,
+            Page::Microphone => goxlr::Page::Microphone,
+            Page::Routing => goxlr::Page::Routing,
+            Page::Lighting => goxlr::Page::Lighting,
+            Page::Profiles => goxlr::Page::Profiles,
+            Page::DeviceSettings => goxlr::Page::Settings,
+            _ => return None,
+        })
+    }
+
     fn icon(self, model: Model) -> Icon {
         match self {
             Page::Launcher => Icon::Devices,
             Page::Configurator if model == Model::Aj179Pro => Icon::Mouse,
+            Page::Configurator if model == Model::GoxlrMini => Icon::Sliders,
             Page::Configurator => Icon::Keyboard,
+            Page::Microphone => Icon::Pulse,
+            Page::Routing => Icon::Grid,
             Page::Macros => Icon::Macro,
             Page::Lighting => Icon::Light,
             Page::Profiles => Icon::Profiles,
             Page::Pointer => Icon::Pointer,
             Page::DeviceSettings | Page::Settings => Icon::Sliders,
+        }
+    }
+
+    /// The name in the device bar of `model`.
+    fn label_for(self, model: Model) -> &'static str {
+        match self {
+            Page::Configurator if model == Model::GoxlrMini => "Mixer",
+            _ => self.label(),
         }
     }
 
@@ -215,6 +253,8 @@ impl Page {
             Page::Lighting => tr("Luci", "Lighting"),
             Page::Profiles => tr("Profili", "Profiles"),
             Page::Pointer => tr("Puntatore", "Pointer"),
+            Page::Microphone => tr("Microfono", "Microphone"),
+            Page::Routing => tr("Instradamento", "Routing"),
             Page::DeviceSettings | Page::Settings => tr("Impostazioni", "Settings"),
         }
     }
@@ -251,6 +291,7 @@ struct HubApp {
     macros: MacroPage,
     mouse: Mouse,
     ak33: Ak33,
+    goxlr: Goxlr,
     /// The device the pages are about (opened from the home screen).
     focused: Model,
     profiles: ProfilesPage,
@@ -296,7 +337,8 @@ struct Flight {
     start: f64,
     /// From the configurator back to the home screen.
     back: bool,
-    /// From a page without the photo: it comes forward, fading in.
+    /// Not from its other place (a page without the photo, or another
+    /// device): it comes forward, fading in.
     appear: bool,
 }
 
@@ -349,6 +391,21 @@ fn ease_in_out_cubic(t: f32) -> f32 {
     } else {
         1.0 - (-2.0 * t + 2.0).powi(3) / 2.0
     }
+}
+
+/// A photo that becomes a drawing on its page, `home` (1..0) of the way from
+/// there: how much it leans, then the opacity of the drawing over it and its
+/// own. It is straight before the drawing shows, and goes only once covered.
+fn into_drawing(home: f32) -> (f32, f32, f32) {
+    let smooth = |x: f32| {
+        let x = x.clamp(0.0, 1.0);
+        x * x * (3.0 - 2.0 * x)
+    };
+    (
+        smooth((home - 0.5) / 0.5),
+        smooth((0.5 - home) / 0.4),
+        (home / 0.1).clamp(0.0, 1.0),
+    )
 }
 
 /// Brings the window up: from the notification area, the taskbar or behind
@@ -410,6 +467,7 @@ impl HubApp {
             macros: MacroPage::default(),
             mouse: Mouse::new(ctx, Some(hub_config::MouseStore::new(paths.mouse_file()))),
             ak33: Ak33::new(ctx),
+            goxlr: Goxlr::new(ctx, paths.goxlr_file(), paths.goxlr_profiles_file()),
             focused: Model::Ak820Pro,
             launcher: Launcher::default(),
             flight: None,
@@ -444,13 +502,10 @@ impl HubApp {
         }
         theme::install(ctx);
         theme::set_animations(ctx, app.config.animations);
-        for profile in configurator::profiles() {
-            if let Some(color) = app
-                .config
-                .device_colors
-                .get(&format!("{:?}", profile.model))
-            {
-                configurator::set_color(profile.model, color);
+        let models = configurator::profiles().map(|p| p.model);
+        for model in models.into_iter().chain([Model::GoxlrMini]) {
+            if let Some(color) = app.config.device_colors.get(&format!("{model:?}")) {
+                configurator::set_color(model, color);
             }
         }
         app.apply_theme(ctx);
@@ -506,6 +561,33 @@ impl HubApp {
                 self.status = Some(Status::Error(t));
             }
         }
+    }
+
+    fn handle_goxlr_event(&mut self, event: goxlr::Event) {
+        match event {
+            goxlr::Event::Info(t) => self.status = Some(Status::Info(t)),
+            goxlr::Event::Error(t) => {
+                tracing::warn!(error = %t, "goxlr");
+                self.status = Some(Status::Error(t));
+            }
+        }
+    }
+
+    /// The device of the pages is connected.
+    fn device_ready(&self) -> bool {
+        match self.focused {
+            Model::GoxlrMini => self.goxlr.present(),
+            model => launcher::model_present(self.devices.snapshot(), model),
+        }
+    }
+
+    /// The device named in the status bar.
+    fn connected_summary(&self) -> Option<String> {
+        if self.focused == Model::GoxlrMini && self.goxlr.present() {
+            let link = hub_device::Connection::UsbCable;
+            return Some(format!("{} · {link}", Model::GoxlrMini.name()));
+        }
+        self.devices.connected_summary()
     }
 
     fn handle_configurator_event(&mut self, event: configurator::Event) {
@@ -707,7 +789,12 @@ impl HubApp {
         let mut selected = None;
         let shown = self.page;
         for page in pages {
-            let item = ui_kit::nav_item(ui, page.icon(self.focused), page.label(), shown == page);
+            let item = ui_kit::nav_item(
+                ui,
+                page.icon(self.focused),
+                page.label_for(self.focused),
+                shown == page,
+            );
             if page == shown {
                 selected = Some(item.rect);
             }
@@ -718,6 +805,9 @@ impl HubApp {
         if let Some(target) = selected {
             let id = egui::Id::unique(("nav-highlight", self.bars_entered.to_bits()));
             ui_kit::nav_highlight(ui, slot, id, target);
+        }
+        if device_ready {
+            self.companion_arrow(ui);
         }
     }
 
@@ -802,7 +892,7 @@ impl HubApp {
             }
             ui.with_layout(
                 egui::Layout::right_to_left(egui::Align::Center),
-                |ui| match self.devices.connected_summary() {
+                |ui| match self.connected_summary() {
                     Some(summary) => {
                         ui.label(RichText::new(summary).small().color(p.text_secondary));
                         ui_kit::dot(ui, p.success);
@@ -1118,6 +1208,9 @@ impl eframe::App for HubApp {
         if let Some(event) = self.ak33.poll(self.devices.snapshot()) {
             self.handle_ak33_event(event);
         }
+        if let Some(event) = self.goxlr.poll() {
+            self.handle_goxlr_event(event);
+        }
         if let Some(event) = self.profiles.poll() {
             self.handle_profile_event(ctx, event);
         }
@@ -1131,13 +1224,15 @@ impl eframe::App for HubApp {
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         // A device page without a connected device goes back home.
-        let device_ready = launcher::model_present(self.devices.snapshot(), self.focused);
+        let device_ready = self.device_ready();
         if device_ready && let Some(page) = self.start_page.take() {
             self.page = page;
         }
         if !device_ready && self.page.needs_device() {
             self.page = Page::Launcher;
         }
+        self.goxlr
+            .set_open(self.focused == Model::GoxlrMini && self.page.needs_device());
         let shown = self.page;
         // Pages without the device bars: home and the app settings.
         let launcher = matches!(self.page, Page::Launcher | Page::Settings);
@@ -1186,7 +1281,7 @@ impl eframe::App for HubApp {
         };
         self.launcher.returning = home;
         self.launcher.rise = home;
-        self.launcher.hide_focused = self.flight.is_some_and(|f| f.back);
+        self.launcher.hidden = self.flight.filter(|f| f.back).map(|_| self.focused);
         // Bars entering from their own side when the home screen is left.
         if shown == Page::Launcher {
             self.chrome_since = None;
@@ -1282,7 +1377,7 @@ impl eframe::App for HubApp {
             // it, it comes forward from a little behind its place.
             let page_photo = configurator::photo_view::last_page_photo(ui.ctx());
             let behind = || {
-                let to = self.launcher.focused_rect()?;
+                let to = self.launcher.photo_rect(self.focused)?;
                 Some(to.scale_from_center(0.82).translate(egui::vec2(0.0, 36.0)))
             };
             if let Some(from) = page_photo.or_else(behind) {
@@ -1313,6 +1408,8 @@ impl eframe::App for HubApp {
             _ if !self.page.needs_device() => None,
             Model::Aj179Pro => self.mouse.blocked(self.devices.snapshot()),
             Model::Ak33Rgb => self.ak33.blocked(self.devices.snapshot()),
+            // Its pages close when it leaves.
+            Model::GoxlrMini => None,
             Model::Ak820Pro => {
                 devices::unavailable(self.devices.snapshot(), devices::Needs::Channel)
                     .map(str::to_owned)
@@ -1322,6 +1419,18 @@ impl eframe::App for HubApp {
             .frame(Frame::new().fill(p.canvas).inner_margin(content_margin))
             .show(ui, |ui| {
                 let area = ui.max_rect();
+                // The three first devices have their own switches (above);
+                // any other page is told here that it is arriving.
+                let told = !matches!(
+                    self.focused,
+                    Model::Aj179Pro | Model::Ak33Rgb | Model::Ak820Pro
+                ) && !launcher;
+                let ctx = ui.ctx().clone();
+                if told {
+                    let flying = self.flight.is_some_and(|f| !f.back);
+                    configurator::photo_view::set_photo_hidden(&ctx, flying);
+                    configurator::layout::set_panel_out(&ctx, 1.0 - slide);
+                }
                 let mut page = |ui: &mut egui::Ui| self.page_ui(ui, now, fade);
                 match blocked {
                     Some(reason) => {
@@ -1329,6 +1438,10 @@ impl eframe::App for HubApp {
                         ui_kit::page_notice(ui, area, &reason);
                     }
                     None => page(ui),
+                }
+                if told {
+                    configurator::photo_view::set_photo_hidden(&ctx, false);
+                    configurator::layout::set_panel_out(&ctx, 0.0);
                 }
             });
         if let (Some(page), Some(since)) = (self.ghost, self.leaving) {
@@ -1401,6 +1514,83 @@ impl HubApp {
         ctx.request_repaint();
     }
 
+    /// Mouse and keyboard are used together: at the foot of the menu of one,
+    /// a small photo of the other over an arrow goes to it, if it is
+    /// connected.
+    fn companion_arrow(&mut self, ui: &mut egui::Ui) {
+        let others: &[Model] = match self.focused {
+            Model::Aj179Pro => &[Model::Ak820Pro, Model::Ak33Rgb],
+            Model::Ak820Pro | Model::Ak33Rgb => &[Model::Aj179Pro],
+            Model::GoxlrMini => return,
+        };
+        let snapshot = self.devices.snapshot();
+        let present = |model: &&Model| launcher::model_present(snapshot, **model);
+        let Some(&other) = others.iter().find(present) else {
+            return;
+        };
+        let name = if other == Model::Aj179Pro {
+            "Mouse"
+        } else {
+            tr("Tastiera", "Keyboard")
+        };
+        let menu = ui.max_rect();
+        let place = egui::Rect::from_center_size(
+            egui::pos2(menu.center().x, menu.bottom() - 58.0),
+            egui::vec2(120.0, 92.0),
+        );
+        let response = ui
+            .interact(place, ui.scope_id().with("companion"), egui::Sense::click())
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
+        let hover = ui.ctx().animate_bool_with_time(
+            response.id,
+            response.hovered() || response.has_focus(),
+            theme::anim(0.12),
+        );
+        let p = palette(ui);
+        let painter = ui.painter();
+        painter.rect_filled(place, 8.0, p.raised.gamma_multiply(hover * 0.7));
+        let color = ui_kit::lerp_color(p.text_secondary, p.text, hover);
+        let middle = place.center() - egui::vec2(0.0, 11.0);
+        if let Some(cut) = configurator::cutout_of(ui.ctx(), other) {
+            let size = cut.texture.resolution_vec2();
+            let size = size * (100.0 / size.x).min(54.0 / size.y);
+            painter.image(
+                cut.texture.id(),
+                egui::Rect::from_center_size(middle, size),
+                egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)),
+                egui::Color32::from_gray((205.0 + 50.0 * hover) as u8),
+            );
+        } else {
+            painter.text(
+                middle,
+                egui::Align2::CENTER_CENTER,
+                name,
+                egui::FontId::proportional(14.0),
+                color,
+            );
+        }
+        let arrow = egui::Rect::from_center_size(
+            place.center() + egui::vec2(0.0, 33.0),
+            egui::Vec2::splat(20.0),
+        );
+        ui_kit::paint_icon(painter, arrow, Icon::ChevronDown, color);
+        // The menu is also drawn while it leaves.
+        if response.clicked() && self.page != Page::Launcher {
+            self.launcher.focus_on(self.devices.snapshot(), other);
+            self.focused = other;
+            self.page = Page::Configurator;
+            if theme::animations() {
+                self.flight = Some(Flight {
+                    from: place,
+                    start: self.anim_clock,
+                    back: false,
+                    appear: true,
+                });
+            }
+        }
+    }
+
     /// The page in view, `fade` its opacity (the configurator fading in
     /// around the photo flying in).
     fn page_ui(&mut self, ui: &mut egui::Ui, now: f64, fade: f32) {
@@ -1426,11 +1616,21 @@ impl HubApp {
             self.ak33.page_ui(ui, page, self.devices.snapshot());
             return;
         }
+        if self.focused == Model::GoxlrMini
+            && let Some(page) = self.page.goxlr_page()
+        {
+            if page == goxlr::Page::Mixer {
+                ui.multiply_opacity(fade);
+            }
+            self.goxlr.page_ui(ui, page);
+            return;
+        }
         match self.page {
             Page::Launcher => {
+                let screen = self.display.screen(ui);
                 match self
                     .launcher
-                    .ui(ui, self.devices.snapshot(), self.display.screen(ui))
+                    .ui(ui, self.devices.snapshot(), self.goxlr.present(), screen)
                 {
                     Some(launcher::Action::Configure(from, model)) => {
                         self.focused = model;
@@ -1527,8 +1727,8 @@ impl HubApp {
                     self.handle_device_settings_event(e);
                 }
             }
-            // Only the mouse has it (handled above).
-            Page::Pointer => {}
+            // Only the mouse and the mixer have them (handled above).
+            Page::Pointer | Page::Microphone | Page::Routing => {}
             Page::Settings => {
                 ui.multiply_opacity(self.settings_fade);
                 self.settings_page(ui);
@@ -1615,38 +1815,39 @@ impl HubApp {
     /// everything else.
     fn paint_flight(&mut self, ui: &mut egui::Ui, flight: Flight, t: f32) {
         let ctx = ui.ctx().clone();
-        let profile = match self.focused {
-            Model::Aj179Pro => &*configurator::aj179_pro::PROFILE,
-            Model::Ak33Rgb => &*configurator::ak33_rgb::PROFILE,
-            Model::Ak820Pro => self.configurator.profile(),
-        };
-        let Some(cut) = configurator::photo_view::cutout_texture(&ctx, &profile.photo) else {
+        let asset = configurator::photo_of(self.focused);
+        let Some(cut) = configurator::cutout_of(&ctx, self.focused) else {
             return;
         };
-        let to = if flight.back {
-            self.launcher.focused_rect()
+        let place = if flight.back {
+            self.launcher.photo_rect(self.focused)
         } else {
             match self.focused {
                 Model::Aj179Pro => self.mouse.photo_rect(),
                 Model::Ak33Rgb => self.ak33.photo_rect(),
                 Model::Ak820Pro => self.configurator.photo_rect(),
+                // Any other device: where its page says it is.
+                _ => configurator::photo_view::last_page_photo(&ctx),
             }
-        }
-        .unwrap_or(flight.from);
+        };
+        let to = place.unwrap_or(flight.from);
+        let from = if flight.appear && !flight.back {
+            to.scale_from_center(0.9).translate(egui::vec2(0.0, 70.0))
+        } else {
+            flight.from
+        };
         // Coming forward, it waits for the page to be gone.
         let e = if flight.appear {
             ui_kit::ease_out_cubic(((t - 0.5) / 0.5).clamp(0.0, 1.0))
         } else {
             ease_in_out_cubic(t)
         };
-        let rect = egui::Rect::from_min_max(
-            flight.from.min.lerp(to.min, e),
-            flight.from.max.lerp(to.max, e),
-        );
+        let rect = egui::Rect::from_min_max(from.min.lerp(to.min, e), from.max.lerp(to.max, e));
         // On the way in the backdrop name sinks behind the device and fades,
         // under the flying photo.
         if !flight.back
-            && let Some(backdrop) = self.launcher.backdrop()
+            && !flight.appear
+            && let Some(backdrop) = self.launcher.backdrop(self.focused)
         {
             let gone = (t / 0.45).clamp(0.0, 1.0);
             let back = ctx.layer_painter(egui::LayerId::new(
@@ -1660,28 +1861,48 @@ impl HubApp {
                 1.0 - ui_kit::ease_out_cubic(gone),
             );
         }
-        let mut painter = ctx.layer_painter(egui::LayerId::new(
-            egui::Order::Foreground,
-            egui::Id::unique("page-flight"),
-        ));
+        let layer = egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("page-flight"));
+        let mut painter = ctx.layer_painter(layer);
+        // Leaning as on the home screen, straight on the page.
+        let home = if flight.back { e } else { 1.0 - e };
+        let mut lean = home;
+        let mut drawing = 0.0;
         if flight.appear {
             painter.set_opacity(home_in(t));
+        } else if place.is_none() {
+            // The page has nowhere for it.
+            painter.set_opacity(home);
+        } else if self.focused == Model::GoxlrMini {
+            // Its page has the board drawn with its lights: near the page
+            // the photo turns into it, once straight.
+            let photo;
+            (lean, drawing, photo) = into_drawing(home);
+            painter.set_opacity(photo);
         }
-        painter.image(
+        let tilt = crate::tilt::current(&ctx).scaled(lean);
+        tilt.photo(
+            &painter,
             cut.texture.id(),
             rect,
-            egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)),
+            asset.body(),
+            !flight.appear,
             egui::Color32::WHITE,
         );
+        if drawing > 0.0 {
+            let mut over = ui.new_child(egui::UiBuilder::new().layer_id(layer).max_rect(rect));
+            over.set_clip_rect(ctx.content_rect());
+            over.set_opacity(drawing);
+            self.goxlr.over_photo(&mut over, rect);
+        }
         // The display keeps showing its content during the flight.
         let screen = self.display.screen(ui);
-        let m = cut.mapping(&profile.photo, rect);
-        for e in profile
-            .elements
-            .iter()
+        let m = cut.mapping(asset, rect);
+        for e in configurator::profile_for(self.focused)
+            .into_iter()
+            .flat_map(|profile| profile.elements.iter())
             .filter(|e| e.kind == configurator::profile::ElementKind::Display)
         {
-            configurator::photo_view::paint_screen(&painter, &m, e, screen);
+            configurator::photo_view::paint_leaning_screen(&painter, &m, e, screen, tilt);
         }
         ctx.request_repaint();
     }
@@ -1728,4 +1949,20 @@ fn edge(ui: &egui::Ui, rect: egui::Rect, side: Edge) {
         Edge::Top => painter.hline(rect.x_range(), rect.top() + 0.5, stroke),
         Edge::Right => painter.vline(rect.right() - 0.5, rect.y_range(), stroke),
     };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_photo_is_covered_before_it_goes() {
+        assert_eq!(into_drawing(1.0), (1.0, 0.0, 1.0));
+        assert_eq!(into_drawing(0.0), (0.0, 1.0, 0.0));
+        for i in 0..=100 {
+            let (lean, drawing, photo) = into_drawing(i as f32 / 100.0);
+            assert!(lean == 0.0 || drawing == 0.0);
+            assert!(photo == 1.0 || drawing == 1.0);
+        }
+    }
 }
