@@ -47,6 +47,7 @@ I'm sharing it so other AJAZZ owners can use it too and, with your help, add sup
 | AJAZZ AK820 Pro (keyboard) | ✅ | ✅ | ✅ |
 | AJAZZ AJ179 PRO (mouse) | ✅ | ✅ (needs more testing) | status only |
 | AJAZZ AK33 RGB (keyboard) | ✅ (keys, lighting, onboard profiles; no macros) | not tested | not tested |
+| TC-Helicon GoXLR Mini (audio mixer) | ✅ (not complete, almost everything still to be tested; needs the TC-Helicon driver) | — | — |
 
 Is your AJAZZ device missing? See [CONTRIBUTING.md](CONTRIBUTING.md). Adding a new device is the main way to help.
 
@@ -86,6 +87,7 @@ powershell -ExecutionPolicy Bypass -File installer\build-installer.ps1
 |---|---|
 | `hub-hid` | HID device enumeration and I/O on Windows |
 | `hub-protocol` | Report encoders and decoders, one module per device family |
+| `hub-goxlr` | GoXLR Mini mixer, based on GoXLR Utility |
 | `hub-device` | Device registry (VID/PID/interface → model and connection) and links |
 | `hub-config` | User settings, macros and profiles, saved locally |
 | `hub-imaging` | Image processing for device displays |
@@ -110,7 +112,9 @@ AJAZZ HUB is an independent, community project. It is **not affiliated with, end
 
 **AJAZZ**, the **AJAZZ logo**, product names (for example *AK820 Pro* and *AJ179 PRO*) and the **product photographs** shown in the app and in this repository are the **property of their respective owners**. They are used only to identify the devices the software works with. The project claims no ownership of them, and the open-source licence below does **not** cover them. See [NOTICE](NOTICE).
 
-If you represent AJAZZ and want any material changed or removed, please open an issue.
+**GoXLR** and **TC-Helicon** are trademarks of their respective owners, and this project is not affiliated with them. The photos of the GoXLR Mini belong to TC-Helicon and are not covered by the licence below. The drawing of the mixer, and the way the device is controlled, come from [GoXLR Utility](https://github.com/GoXLR-on-Linux/goxlr-utility) (MIT License, © Craig McLure, Nathan Adams), which is not affiliated with this project either.
+
+If you represent AJAZZ or another owner and want any material changed or removed, please open an issue.
 
 ## License
 
@@ -130,5 +134,7 @@ I prodotti AJAZZ mi sono sempre piaciuti: tastiere e mouse ben costruiti, belli 
 **AJAZZ HUB** è un'app nativa per Windows per configurare tastiere e mouse AJAZZ: illuminazione, tasti, livello Fn, macro, profili, DPI, polling rate, sospensione, sincronizzazione dell'orologio e display. Le modifiche vengono applicate subito, senza tasto "Applica". L'app non ha bisogno di account e funziona anche senza internet. A ogni avvio controlla se ci sono nuove versioni e si aggiorna con un clic; il controllo si può disattivare in Impostazioni → Aggiornamenti.
 
 **Progetto non ufficiale.** AJAZZ HUB è un progetto indipendente: **non è affiliato, approvato, sponsorizzato o supportato da AJAZZ**. AJAZZ, il logo AJAZZ, i nomi dei prodotti e le fotografie dei prodotti presenti nell'app e nel repository sono **di proprietà dei rispettivi titolari**. Sono usati solo per identificare le periferiche compatibili e non sono coperti dalla licenza del codice.
+
+Dalla versione 1.0.6 l'app comanda anche il mixer **GoXLR Mini** di TC-Helicon. Questa parte non è ancora completa e va testata quasi tutta; serve il driver TC-Helicon installato.
 
 Vuoi aggiungere la tua periferica AJAZZ? Leggi [CONTRIBUTING.md](CONTRIBUTING.md).
