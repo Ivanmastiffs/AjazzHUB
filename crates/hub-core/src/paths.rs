@@ -62,6 +62,26 @@ impl AppPaths {
         self.config_dir.join("goxlr-profiles.json")
     }
 
+    /// Profiles and keys of the Stream Deck; there once it is connected.
+    pub fn streamdeck_file(&self) -> PathBuf {
+        self.config_dir.join("streamdeck.json")
+    }
+
+    /// The pictures of the keys of the Stream Deck.
+    pub fn streamdeck_images_dir(&self) -> PathBuf {
+        self.config_dir.join("streamdeck-images")
+    }
+
+    /// The plugins of the Stream Deck, one folder each: too large to roam.
+    pub fn streamdeck_plugins_dir(&self) -> PathBuf {
+        self.data_dir.join("streamdeck-plugins")
+    }
+
+    /// What the pages of those plugins save, kept by the browser.
+    pub fn streamdeck_browser_dir(&self) -> PathBuf {
+        self.data_dir.join("streamdeck-browser")
+    }
+
     /// Light profiles (one JSON file each); they roam with the settings.
     pub fn profiles_dir(&self) -> PathBuf {
         self.config_dir.join("profiles")
