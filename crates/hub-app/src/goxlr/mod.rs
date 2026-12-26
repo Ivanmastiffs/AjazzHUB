@@ -36,7 +36,7 @@ mod sound;
 mod utility;
 mod white;
 
-use crate::configurator::photo_view::Cutout;
+use crate::configurator::photo_view::{self, Cutout, mipmapped as texture};
 use crate::configurator::profile::{ColorVariant, NormRect, PhotoAsset};
 use crate::tilt::Tilt;
 use eframe::egui;
@@ -101,32 +101,15 @@ fn is_white() -> bool {
     PHOTO.color().is_some_and(|c| c.id == WHITE)
 }
 
-fn texture(ctx: &egui::Context, name: &str, image: &image::RgbaImage) -> egui::TextureHandle {
-    let size = [image.width() as usize, image.height() as usize];
-    let image = egui::ColorImage::from_rgba_unmultiplied(size, image.as_raw());
-    let options = egui::TextureOptions {
-        mipmap_mode: Some(egui::TextureFilter::Linear),
-        ..egui::TextureOptions::LINEAR
-    };
-    ctx.load_texture(name, image, options)
-}
-
 /// The photo for the home screen, decoded once and cached.
 pub fn picture(ctx: &egui::Context) -> Option<Cutout> {
     let bytes = PHOTO.color().map_or(PHOTO.bytes, |c| c.bytes);
-    let id = egui::Id::unique(("goxlr-mini-picture", is_white()));
-    if let Some(cached) = ctx.data(|d| d.get_temp::<Option<Cutout>>(id)) {
-        return cached;
-    }
-    let picture = image::load_from_memory_with_format(bytes, image::ImageFormat::Png)
-        .inspect_err(|e| tracing::warn!(error = %e, "cannot decode the GoXLR Mini picture"))
-        .ok()
-        .map(|img| Cutout {
-            texture: texture(ctx, "goxlr-mini", &img.to_rgba8()),
-            origin: [0, 0],
-        });
-    ctx.data_mut(|d| d.insert_temp(id, picture.clone()));
-    picture
+    let name = if is_white() {
+        "goxlr-mini-white"
+    } else {
+        "goxlr-mini"
+    };
+    photo_view::transparent_texture(ctx, name, bytes)
 }
 
 /// A change shown at once, until settings that include it arrive.
@@ -301,6 +284,32 @@ impl Goxlr {
 
     fn on(&self, at: &str) -> bool {
         self.value(at).and_then(Value::as_bool).unwrap_or_default()
+    }
+
+    /// Faders 1 to 3, then the microphone button.
+    fn mute_places() -> [String; 4] {
+        let fader = |f| format!("/fader_status/{f}/mute_state");
+        [
+            fader("A"),
+            fader("B"),
+            fader("C"),
+            "/cough_button/state".to_owned(),
+        ]
+    }
+
+    /// As a short press of one of its mute buttons.
+    pub fn toggle_mute(&mut self, which: usize) {
+        if let Some(at) = Self::mute_places().get(which) {
+            let muted = self.text(at) != "Unmuted";
+            let new = if muted { "Unmuted" } else { "MutedToX" };
+            self.set(at, new.into());
+        }
+    }
+
+    /// Which of them are muted, while the board is ours.
+    pub fn mutes(&self) -> Option<[bool; 4]> {
+        self.settings.as_ref()?;
+        Some(Self::mute_places().map(|at| self.text(&at) != "Unmuted"))
     }
 
     /// It is shown as on its pages wherever its photo would be: while the
