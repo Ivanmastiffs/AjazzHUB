@@ -7,11 +7,13 @@ use crate::device_settings;
 use crate::devices::{self, DevicesState};
 use crate::display::DisplayPage;
 use crate::goxlr::{self, Goxlr};
+use crate::headset::Headset;
 use crate::launcher::{self, Launcher};
 use crate::lighting::{self, LightingPage};
 use crate::macro_page::{self, MacroPage};
 use crate::mouse::{self, Mouse};
 use crate::profiles_page::{self, ProfilesPage};
+use crate::streamdeck::{self, StreamDeck};
 use crate::theme::{self, palette};
 use crate::tray::{Tray, TrayCommand};
 use crate::ui_kit::{self, Icon};
@@ -116,6 +118,8 @@ enum Page {
     /// Microphone and routing of the sound (GoXLR Mini).
     Microphone,
     Routing,
+    /// Plugins of the keys (Stream Deck).
+    Plugins,
     /// Settings of the device (in the device bar).
     DeviceSettings,
     /// Settings of the app, from the home screen's gear: no device bar.
@@ -134,6 +138,7 @@ fn start_page() -> Option<Page> {
         Ok("luci") => Some(Page::Lighting),
         Ok("profili") => Some(Page::Profiles),
         Ok("impostazioni") => Some(Page::DeviceSettings),
+        Ok("plugin") => Some(Page::Plugins),
         _ => None,
     }
 }
@@ -179,6 +184,14 @@ impl Page {
         Page::Profiles,
     ];
 
+    /// The pages of the Stream Deck Mini.
+    const STREAMDECK: [Page; 4] = [
+        Page::Configurator,
+        Page::Plugins,
+        Page::Profiles,
+        Page::DeviceSettings,
+    ];
+
     /// The pages of `model`.
     fn of(model: Model) -> &'static [Page] {
         match model {
@@ -186,6 +199,9 @@ impl Page {
             Model::Ak33Rgb => &Self::AK33,
             Model::Aj179Pro => &Self::MOUSE,
             Model::GoxlrMini => &Self::GOXLR,
+            // Volumes and battery, on one page.
+            Model::G435 => &[Page::Configurator],
+            Model::StreamDeckMini => &Self::STREAMDECK,
         }
     }
 
@@ -225,15 +241,27 @@ impl Page {
         })
     }
 
+    fn streamdeck_page(self) -> Option<streamdeck::Page> {
+        Some(match self {
+            Page::Configurator => streamdeck::Page::Keys,
+            Page::Plugins => streamdeck::Page::Plugins,
+            Page::Profiles => streamdeck::Page::Profiles,
+            Page::DeviceSettings => streamdeck::Page::Settings,
+            _ => return None,
+        })
+    }
+
     fn icon(self, model: Model) -> Icon {
         match self {
             Page::Launcher => Icon::Devices,
             Page::Configurator if model == Model::Aj179Pro => Icon::Mouse,
-            Page::Configurator if model == Model::GoxlrMini => Icon::Sliders,
+            Page::Configurator if matches!(model, Model::GoxlrMini | Model::G435) => Icon::Sliders,
+            Page::Configurator if model == Model::StreamDeckMini => Icon::Grid,
             Page::Configurator => Icon::Keyboard,
             Page::Microphone => Icon::Pulse,
             Page::Routing => Icon::Grid,
             Page::Macros => Icon::Macro,
+            Page::Plugins => Icon::Plug,
             Page::Lighting => Icon::Light,
             Page::Profiles => Icon::Profiles,
             Page::Pointer => Icon::Pointer,
@@ -245,6 +273,8 @@ impl Page {
     fn label_for(self, model: Model) -> &'static str {
         match self {
             Page::Configurator if model == Model::GoxlrMini => "Mixer",
+            Page::Configurator if model == Model::G435 => "Audio",
+            Page::Configurator if model == Model::StreamDeckMini => tr("Tasti", "Keys"),
             _ => self.label(),
         }
     }
@@ -254,6 +284,7 @@ impl Page {
             Page::Launcher => tr("Dispositivi", "Devices"),
             Page::Configurator => tr("Configuratore", "Configurator"),
             Page::Macros => tr("Macro", "Macros"),
+            Page::Plugins => tr("Plugin", "Plugins"),
             Page::Lighting => tr("Luci", "Lighting"),
             Page::Profiles => tr("Profili", "Profiles"),
             Page::Pointer => tr("Puntatore", "Pointer"),
@@ -286,6 +317,10 @@ struct HubApp {
     veiled: bool,
     /// Another launch of the app while it runs: show the window.
     activation: Option<std::sync::mpsc::Receiver<()>>,
+    /// Look for what this copy was started with.
+    just_started: bool,
+    /// The page of the plugins is wanted, once the Stream Deck is there.
+    to_plugins: bool,
     devices: DevicesState,
     clock_sync: crate::clock_sync::ClockSync,
     updates: crate::updates::Updates,
@@ -296,6 +331,8 @@ struct HubApp {
     mouse: Mouse,
     ak33: Ak33,
     goxlr: Goxlr,
+    headset: Headset,
+    streamdeck: StreamDeck,
     /// The device the pages are about (opened from the home screen).
     focused: Model,
     profiles: ProfilesPage,
@@ -460,6 +497,7 @@ impl HubApp {
         });
         let devices =
             DevicesState::start(ctx, &paths.data_dir, loaded.config.battery_notifications);
+        let notices = devices.notices();
         let updates =
             crate::updates::Updates::new(ctx, &paths.data_dir, loaded.config.check_updates);
         let mut app = Self {
@@ -475,6 +513,8 @@ impl HubApp {
             mouse: Mouse::new(ctx, Some(hub_config::MouseStore::new(paths.mouse_file()))),
             ak33: Ak33::new(ctx),
             goxlr: Goxlr::new(ctx, paths.goxlr_file(), paths.goxlr_profiles_file()),
+            headset: Headset::new(ctx, notices),
+            streamdeck: StreamDeck::new(ctx, &paths),
             focused: Model::Ak820Pro,
             launcher: Launcher::default(),
             flight: None,
@@ -499,6 +539,8 @@ impl HubApp {
             start_hidden,
             veiled: start_hidden,
             activation: crate::activation::listen(ctx.clone()),
+            just_started: true,
+            to_plugins: false,
             devices,
             clock_sync: Default::default(),
             quitting: false,
@@ -585,6 +627,8 @@ impl HubApp {
     fn device_ready(&self) -> bool {
         match self.focused {
             Model::GoxlrMini => self.goxlr.present(),
+            Model::G435 => self.headset.present(),
+            Model::StreamDeckMini => self.streamdeck.present(),
             model => launcher::model_present(self.devices.snapshot(), model),
         }
     }
@@ -594,6 +638,15 @@ impl HubApp {
         if self.focused == Model::GoxlrMini && self.goxlr.present() {
             let link = hub_device::Connection::UsbCable;
             return Some(format!("{} · {link}", Model::GoxlrMini.name()));
+        }
+        if self.focused == Model::StreamDeckMini && self.streamdeck.present() {
+            let link = hub_device::Connection::UsbCable;
+            return Some(format!("{} · {link}", Model::StreamDeckMini.name()));
+        }
+        if self.focused == Model::G435
+            && let Some(link) = self.headset.connection()
+        {
+            return Some(format!("{} · {link}", Model::G435.name()));
         }
         self.devices.connected_summary()
     }
@@ -777,9 +830,17 @@ impl HubApp {
     }
 
     fn handle_tray(&mut self, ctx: &egui::Context) {
-        if let Some(rx) = &self.activation
-            && rx.try_iter().count() > 0
-        {
+        let opened = (self.activation.as_ref()).is_some_and(|rx| rx.try_iter().count() > 0);
+        if std::mem::take(&mut self.just_started) || opened {
+            // Opened by a link: the window comes only if it is needed.
+            let needed = self.streamdeck.collect();
+            self.to_plugins |= needed == Some(true);
+            if needed.unwrap_or(opened) {
+                self.show(ctx);
+            }
+        }
+        if self.streamdeck.calls() {
+            self.to_plugins = true;
             self.show(ctx);
         }
         let Some(tray) = &self.tray else { return };
@@ -1249,6 +1310,27 @@ impl eframe::App for HubApp {
         if let Some(event) = self.goxlr.poll() {
             self.handle_goxlr_event(event);
         }
+        if let Some(e) = self.headset.poll() {
+            tracing::warn!(error = %e, "headset");
+            self.status = Some(Status::Error(e));
+        }
+        // Its keys act on the other devices too.
+        for ask in self.streamdeck.asks() {
+            match ask {
+                streamdeck::Ask::Mixer(what) => self.goxlr.toggle_mute(what),
+                streamdeck::Ask::HeadsetUse => self.headset.toggle_use(),
+                streamdeck::Ask::HeadsetMute => self.headset.toggle_microphone(),
+            }
+        }
+        self.streamdeck.tell(streamdeck::Others {
+            mixer: self.goxlr.mutes(),
+            headset_in_use: self.headset.in_use(),
+            headset_muted: self.headset.microphone_muted(),
+        });
+        if let Some(e) = self.streamdeck.poll(ctx) {
+            tracing::warn!(error = %e, "stream deck");
+            self.status = Some(Status::Error(e));
+        }
         if let Some(event) = self.profiles.poll() {
             self.handle_profile_event(ctx, event);
         }
@@ -1261,6 +1343,13 @@ impl eframe::App for HubApp {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        if self.to_plugins && self.streamdeck.present() {
+            self.to_plugins = false;
+            let deck = Model::StreamDeckMini;
+            self.launcher.focus_on(self.devices.snapshot(), deck);
+            self.focused = deck;
+            self.page = Page::Plugins;
+        }
         // A device page without a connected device goes back home.
         let device_ready = self.device_ready();
         if device_ready && let Some(page) = self.start_page.take() {
@@ -1274,6 +1363,8 @@ impl eframe::App for HubApp {
             Page::Launcher => true,
             page => self.focused == Model::GoxlrMini && page.needs_device(),
         });
+        self.headset
+            .set_open(self.focused == Model::G435 && self.page.needs_device());
         let shown = self.page;
         // Pages without the device bars: home and the app settings.
         let launcher = matches!(self.page, Page::Launcher | Page::Settings);
@@ -1451,8 +1542,8 @@ impl eframe::App for HubApp {
             _ if !self.page.needs_device() => None,
             Model::Aj179Pro => self.mouse.blocked(self.devices.snapshot()),
             Model::Ak33Rgb => self.ak33.blocked(self.devices.snapshot()),
-            // Its pages close when it leaves.
-            Model::GoxlrMini => None,
+            // Their pages close when they leave.
+            Model::GoxlrMini | Model::G435 | Model::StreamDeckMini => None,
             Model::Ak820Pro => {
                 devices::unavailable(self.devices.snapshot(), devices::Needs::Channel)
                     .map(str::to_owned)
@@ -1564,7 +1655,7 @@ impl HubApp {
         let others: &[Model] = match self.focused {
             Model::Aj179Pro => &[Model::Ak820Pro, Model::Ak33Rgb],
             Model::Ak820Pro | Model::Ak33Rgb => &[Model::Aj179Pro],
-            Model::GoxlrMini => return,
+            Model::GoxlrMini | Model::G435 | Model::StreamDeckMini => return,
         };
         let snapshot = self.devices.snapshot();
         let present = |model: &&Model| launcher::model_present(snapshot, **model);
@@ -1671,13 +1762,32 @@ impl HubApp {
             self.goxlr.page_ui(ui, page);
             return;
         }
+        if self.focused == Model::G435 && self.page == Page::Configurator {
+            ui.multiply_opacity(fade);
+            self.headset.page_ui(ui);
+            return;
+        }
+        if self.focused == Model::StreamDeckMini
+            && let Some(page) = self.page.streamdeck_page()
+        {
+            if page == streamdeck::Page::Keys {
+                ui.multiply_opacity(fade);
+            }
+            self.streamdeck.page_ui(ui, page);
+            return;
+        }
         match self.page {
             Page::Launcher => {
                 let screen = self.display.screen(ui);
-                match self
-                    .launcher
-                    .ui(ui, self.devices.snapshot(), &self.goxlr, screen)
-                {
+                let deck = self.streamdeck.shown();
+                match self.launcher.ui(
+                    ui,
+                    self.devices.snapshot(),
+                    &self.goxlr,
+                    &self.headset,
+                    deck.as_ref(),
+                    screen,
+                ) {
                     Some(launcher::Action::Configure(from, model)) => {
                         self.focused = model;
                         self.page = Page::Configurator;
@@ -1773,8 +1883,8 @@ impl HubApp {
                     self.handle_device_settings_event(e);
                 }
             }
-            // Only the mouse and the mixer have them (handled above).
-            Page::Pointer | Page::Microphone | Page::Routing => {}
+            // Only some devices have them (handled above).
+            Page::Pointer | Page::Microphone | Page::Routing | Page::Plugins => {}
             Page::Settings => {
                 ui.multiply_opacity(self.settings_fade);
                 self.settings_page(ui);
@@ -1944,6 +2054,12 @@ impl HubApp {
             over.set_opacity(drawing);
             let straight = crate::tilt::Tilt::default();
             self.goxlr.paint(&over, rect, straight, false);
+        }
+        // So do the keys of the Stream Deck, which its page shows too.
+        if self.focused == Model::StreamDeckMini
+            && let Some(keys) = self.streamdeck.shown()
+        {
+            keys.paint(&painter, rect, tilt);
         }
         // The display keeps showing its content during the flight.
         let screen = self.display.screen(ui);

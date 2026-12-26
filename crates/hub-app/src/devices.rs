@@ -17,6 +17,15 @@ pub struct DevicesState {
     ctx: egui::Context,
     /// Battery notifications allowed (the setting).
     notify: Arc<AtomicBool>,
+    /// The picture of the notifications.
+    icon: std::path::PathBuf,
+}
+
+/// The battery notifications, for a device looked after elsewhere.
+#[derive(Clone, Default)]
+pub struct Notices {
+    pub on: Arc<AtomicBool>,
+    pub icon: std::path::PathBuf,
 }
 
 impl DevicesState {
@@ -29,6 +38,7 @@ impl DevicesState {
         let alerts = std::sync::Mutex::new(crate::battery::Alerts::default());
         let notify = Arc::new(AtomicBool::new(notifications));
         let notify_on = notify.clone();
+        let picture = icon.clone();
         let detector = Detector::start(move |snapshot| {
             if notify_on.load(Ordering::Relaxed)
                 && let Ok(mut alerts) = alerts.lock()
@@ -46,6 +56,14 @@ impl DevicesState {
             links: Vec::new(),
             ctx: ctx.clone(),
             notify,
+            icon: picture,
+        }
+    }
+
+    pub fn notices(&self) -> Notices {
+        Notices {
+            on: self.notify.clone(),
+            icon: self.icon.clone(),
         }
     }
 

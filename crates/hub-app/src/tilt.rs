@@ -3,7 +3,8 @@
 //! Only how the photo is drawn: at rest it is the plain photo, pixel for
 //! pixel. Leaning, it is drawn on a grid whose points are turned in space. A
 //! keyboard is a slab with sides; a mouse has a rounded back, so its middle
-//! moves more than its outline and it does not look like a card.
+//! moves more than its outline and it does not look like a card. A headset
+//! turns as one stiff piece, one ear cup nearer than the other.
 
 use eframe::egui::{self, Color32, Id, Mesh, Painter, Pos2, Rect, Shape, TextureId, Vec2, pos2};
 
@@ -20,6 +21,8 @@ const THICKNESS: f32 = 0.10;
 /// Copies of the outline that make the sides of a keyboard.
 const SIDES: usize = 10;
 const GRID: usize = 24;
+/// The headset's parts are smaller than a mouse.
+const FINE_GRID: usize = 56;
 
 /// What is leaning.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,6 +31,9 @@ pub enum Body {
     Slab,
     /// A rounded back (a mouse).
     Rounded,
+    /// Two ear cups and a band, seen from three quarters as in the photo of
+    /// the G435.
+    Headset,
 }
 
 /// Lean in radians: x sideways, y up or down. The side under the pointer
@@ -182,6 +188,12 @@ impl Tilt {
                 painter.add(Shape::mesh(
                     self.grid(rect, rect, texture, tint, |uv| top * back(uv)),
                 ));
+            }
+            Body::Headset => {
+                let side = rect.size().max_elem();
+                let height = |uv| side * headset(uv);
+                let mesh = self.cells(rect, rect, FINE_GRID, texture, tint, height);
+                painter.add(Shape::mesh(mesh));
             }
         }
     }
@@ -344,9 +356,53 @@ fn back(uv: Vec2) -> f32 {
     (1.0 - c.x * c.x).max(0.0) * (1.0 - c.y.powi(4)).max(0.0)
 }
 
+/// How near a point of the headset is, in its longer side, at `uv` in its
+/// photo: it stands askew, its left side nearer and its band a little
+/// behind, and the cups are slightly round. Only gentle slopes: a steep one
+/// stretches that part of the photo, and the headset looks made of rubber.
+fn headset(uv: Vec2) -> f32 {
+    // Round: 1 in the middle, 0 from its outline on.
+    let round = |centre: Vec2, radius: Vec2| {
+        let left = (1.0 - ((uv - centre) / radius).length_sq()).max(0.0);
+        left * left
+    };
+    let askew = 0.26 * (0.5 - uv.x) + 0.10 * (uv.y - 0.5);
+    let near = round(Vec2::new(0.30, 0.68), Vec2::new(0.48, 0.48));
+    let far = round(Vec2::new(0.78, 0.70), Vec2::new(0.42, 0.44));
+    askew + 0.050 * near + 0.030 * far
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The left cup is nearest and the band behind the cups; leaning as far
+    /// as it goes, no part of the photo is stretched or squeezed much more
+    /// than the rest.
+    #[test]
+    fn a_headset_turns_as_one_stiff_piece() {
+        let at = |x, y| headset(Vec2::new(x, y));
+        let (left, right, band) = (at(0.30, 0.68), at(0.85, 0.70), at(0.55, 0.05));
+        assert!(left > right + 0.1 && left > band + 0.1);
+        let rect = photo(Vec2::new(812.0, 966.0));
+        let steps = || (0..20).map(|k| k as f32 / 20.0);
+        for lean in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
+            let tilt = Tilt(Vec2::from(lean) * MAX);
+            let seen = |uv: Vec2| {
+                let z = rect.size().max_elem() * headset(uv);
+                tilt.project(rect, rect.min + uv * rect.size(), z)
+            };
+            for (x, y) in steps().flat_map(|x| steps().map(move |y| (x, y))) {
+                let [a, b, c] = [(0.0, 0.0), (0.05, 0.0), (0.0, 0.05)]
+                    .map(|(dx, dy)| seen(Vec2::new(x + dx, y + dy)));
+                let across = (b.x - a.x) / (0.05 * rect.width());
+                let down = (c.y - a.y) / (0.05 * rect.height());
+                for size in [across, down] {
+                    assert!((0.78..1.24).contains(&size), "{lean:?} {x} {y}: {size}");
+                }
+            }
+        }
+    }
 
     const STAGE: Rect = Rect {
         min: Pos2::ZERO,

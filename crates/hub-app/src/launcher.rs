@@ -17,6 +17,7 @@ use crate::configurator::profile::{DeviceProfile, PhotoAsset};
 use crate::configurator::profile_for;
 use crate::devices::connection_present;
 use crate::goxlr::Goxlr;
+use crate::headset::Headset;
 use crate::theme::{self, palette};
 use crate::tilt::{Body, Tilt};
 use crate::ui_kit::{self, Icon};
@@ -112,7 +113,7 @@ fn family(model: Model) -> Family {
     match model {
         Model::Ak820Pro | Model::Ak33Rgb => Family::Keyboard,
         Model::Aj179Pro => Family::Mouse,
-        Model::GoxlrMini => Family::Other,
+        Model::GoxlrMini | Model::G435 | Model::StreamDeckMini => Family::Other,
     }
 }
 
@@ -230,7 +231,8 @@ impl Entry {
         }
     }
 
-    /// "AK820 PRO": the model without the brand, for the large backdrop name.
+    /// "AK820 PRO", "LOGITECH G435": for the large backdrop name, the model
+    /// without the brand when it is the app's own.
     fn backdrop_name(&self) -> String {
         self.title
             .strip_prefix("AJAZZ ")
@@ -299,6 +301,33 @@ fn goxlr_entry() -> Entry {
         profile: None,
         coming: false,
     }
+}
+
+/// The Stream Deck Mini, looked for by its own module.
+fn streamdeck_entry() -> Entry {
+    Entry {
+        title: Model::StreamDeckMini.name().to_owned(),
+        connection: Connection::UsbCable.to_string(),
+        link: Connection::UsbCable,
+        battery: None,
+        model: Some(Model::StreamDeckMini),
+        profile: None,
+        coming: false,
+    }
+}
+
+/// The headset, found among the audio devices of Windows.
+fn headset_entry(headset: &Headset) -> Option<Entry> {
+    let link = headset.connection()?;
+    Some(Entry {
+        title: Model::G435.name().to_owned(),
+        connection: link.to_string(),
+        link,
+        battery: headset.battery(),
+        model: Some(Model::G435),
+        profile: None,
+        coming: false,
+    })
 }
 
 /// Names of the devices announced as coming; none now.
@@ -411,6 +440,9 @@ impl Launcher {
         snapshot: Option<&Snapshot>,
         // A GoXLR Mini may be there too (it is not in the snapshot).
         goxlr: &Goxlr,
+        headset: &Headset,
+        // The keys of a Stream Deck Mini, if one is there.
+        streamdeck: Option<&crate::streamdeck::Shown>,
         screen: photo_view::Screen,
     ) -> Option<Action> {
         let p = palette(ui);
@@ -460,6 +492,10 @@ impl Launcher {
         let mut entries = entries(snapshot);
         if goxlr.present() {
             entries.push(goxlr_entry());
+        }
+        entries.extend(headset_entry(headset));
+        if streamdeck.is_some() {
+            entries.push(streamdeck_entry());
         }
         if entries.is_empty() {
             message(
@@ -607,6 +643,8 @@ impl Launcher {
                     tilt,
                     screen,
                     goxlr,
+                    headset,
+                    streamdeck,
                     in_focus && entry.model.is_some() && self.hidden == entry.model,
                     self.rise.unwrap_or(1.0),
                 );
@@ -821,6 +859,8 @@ fn device(
     tilt: Tilt,
     screen: photo_view::Screen,
     goxlr: &Goxlr,
+    headset: &Headset,
+    streamdeck: Option<&crate::streamdeck::Shown>,
     hide_photo: bool,
     rise: f32,
 ) -> (Option<DeviceClick>, Rect, Backdrop, Option<Rect>) {
@@ -870,7 +910,10 @@ fn device(
     // to bottom into the stage.
     // Sized as for a keyboard-wide product, so a narrow device (a mouse)
     // gets a name as large as the others.
-    let widest = if spot.fit_name {
+    // The longest would be cut: the headset's in a narrow window, the Stream
+    // Deck's in any.
+    let long = matches!(entry.model, Some(Model::G435 | Model::StreamDeckMini));
+    let widest = if spot.fit_name || long {
         // A capital is about 0.66 of its size wide.
         cell.width() * 0.94 / (0.66 * entry.backdrop_name().chars().count().max(1) as f32)
     } else {
@@ -959,6 +1002,13 @@ fn device(
                 // Dimmed, not see-through: only the carousel fade is alpha.
                 Color32::from_gray((255.0 * presence) as u8).gamma_multiply(opacity),
             );
+            if entry.model == Some(Model::StreamDeckMini)
+                && let Some(keys) = streamdeck
+            {
+                let mut faded = photo.clone();
+                faded.multiply_opacity(opacity);
+                keys.paint(&faded, drawn, tilt);
+            }
             // The display shows its content, never the photo's screen.
             if let Some(profile) = entry.profile {
                 let m = cut.mapping(&profile.photo, drawn);
@@ -1006,6 +1056,13 @@ fn device(
                 tr("Connessa · Solo cavo", "Connected · Wired only").to_owned(),
                 p.success,
             )
+        } else if entry.model == Some(Model::G435) {
+            let dot = if headset.is_off() {
+                p.text_muted
+            } else {
+                p.success
+            };
+            (headset.status().to_owned(), dot)
         } else if openable {
             (tr("Connessa", "Connected").to_owned(), p.success)
         } else {
@@ -1021,10 +1078,14 @@ fn device(
         let text_color = p.text_secondary.gamma_multiply(text_alpha);
         let font = egui::FontId::proportional(13.0);
         let galley = painter.layout_no_wrap(status, font.clone(), text_color);
-        let battery = crate::battery::State::new(entry.link == Connection::UsbCable, entry.battery)
+        let charging = entry.link == Connection::UsbCable
+            || (entry.model == Some(Model::G435) && headset.charging());
+        let battery = crate::battery::State::new(charging, entry.battery)
             // The mixer and a keyboard that only has a cable have no battery.
             .filter(|_| {
-                !entry.coming && !entry.cable_only() && entry.model != Some(Model::GoxlrMini)
+                !entry.coming
+                    && !entry.cable_only()
+                    && !matches!(entry.model, Some(Model::GoxlrMini | Model::StreamDeckMini))
             })
             .map(|s| {
                 let color = match s {
@@ -1032,7 +1093,11 @@ fn device(
                     crate::battery::State::Critical(_) => p.error.gamma_multiply(text_alpha),
                     _ => text_color,
                 };
-                (s, painter.layout_no_wrap(s.label(), font, color))
+                let label = (entry.model == Some(Model::G435))
+                    .then(|| headset.battery_label())
+                    .flatten()
+                    .unwrap_or_else(|| s.label());
+                (s, painter.layout_no_wrap(label, font, color))
             });
         // Dot · status · battery icon · percentage, centred as one line.
         const GAP: f32 = 22.0;
@@ -1064,13 +1129,13 @@ fn device(
                 State::Charging | State::Full => p.success,
                 State::Good(_) => p.text_secondary,
             };
-            paint_battery(
-                &painter,
-                body,
-                state.level(),
-                text_color,
-                fill.gamma_multiply(text_alpha),
-            );
+            // The whole sign of the headset is green while it charges (with
+            // the bolt) and when it is charged (without).
+            let green =
+                entry.model == Some(Model::G435) && (state == State::Charging || headset.charged());
+            let fill = if green { p.success } else { fill }.gamma_multiply(text_alpha);
+            let outline = if green { fill } else { text_color };
+            paint_battery(&painter, body, state.level(), outline, fill);
             if state == State::Charging {
                 paint_bolt(&painter, body, p.stage);
             }
@@ -1327,7 +1392,7 @@ fn cap_middle(galley: &egui::Galley) -> f32 {
 }
 
 /// Lightning bolt over the battery body (charging), cut out of the fill.
-fn paint_bolt(painter: &egui::Painter, body: Rect, color: Color32) {
+pub fn paint_bolt(painter: &egui::Painter, body: Rect, color: Color32) {
     // Centred on the battery body as `paint_battery` snaps it to pixels.
     let ppp = painter.pixels_per_point();
     let px = |v: f32| (v * ppp).round() / ppp;
@@ -1349,7 +1414,13 @@ fn paint_bolt(painter: &egui::Painter, body: Rect, color: Color32) {
 }
 
 /// Battery outline with a terminal nub, filled to `level` percent.
-fn paint_battery(painter: &egui::Painter, body: Rect, level: u8, outline: Color32, fill: Color32) {
+pub fn paint_battery(
+    painter: &egui::Painter,
+    body: Rect,
+    level: u8,
+    outline: Color32,
+    fill: Color32,
+) {
     // Everything on whole physical pixels, with the same stroke and gap on
     // every side: a body on half pixels is blurred unevenly and the fill
     // looks shifted to one side.

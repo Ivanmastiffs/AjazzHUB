@@ -22,6 +22,7 @@ mod devices;
 mod display;
 mod effect_preview;
 mod goxlr;
+mod headset;
 mod http;
 mod keymaps;
 mod launcher;
@@ -33,6 +34,7 @@ mod pixel_editor;
 mod profiles_page;
 mod screen;
 mod share;
+mod streamdeck;
 mod theme;
 mod tilt;
 mod tray;
@@ -58,6 +60,8 @@ fn main() -> Result<()> {
         tracing::warn!(%problem, quarantined = ?loaded.quarantined, "using default settings");
     }
 
+    // Before the lock: read by this copy, or by the one already open.
+    streamdeck::leave(&paths.data_dir, std::env::args().skip(1));
     // Session-local named mutex: one running copy per Windows user session.
     let instance = SingleInstance::new(&format!("{APP_ID}-single-instance"))
         .context("cannot create the single-instance lock")?;

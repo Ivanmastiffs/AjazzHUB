@@ -15,6 +15,16 @@ use hub_i18n::tr;
 /// Page title, the same on every page: the page's name, and on a device
 /// page a tag with the device (a green dot while it is connected).
 pub fn page_header(ui: &mut egui::Ui, title: &str, device: Option<(&str, bool)>) {
+    page_header_with(ui, title, device, |_| {});
+}
+
+/// The same, with more after the device's tag.
+pub fn page_header_with(
+    ui: &mut egui::Ui,
+    title: &str,
+    device: Option<(&str, bool)>,
+    more: impl FnOnce(&mut egui::Ui),
+) {
     let p = palette(ui);
     ui.add_space(4.0);
     ui.horizontal(|ui| {
@@ -32,6 +42,7 @@ pub fn page_header(ui: &mut egui::Ui, title: &str, device: Option<(&str, bool)>)
                 tag(ui, name);
             }
         }
+        more(ui);
     });
     ui.add_space(14.0);
 }
@@ -1191,6 +1202,8 @@ pub enum Icon {
     Info,
     /// Updates: an arrow down onto a line.
     Download,
+    /// Plugins: a plug.
+    Plug,
 }
 
 /// Draws `icon` inside `rect` (designed on an 18×18 grid).
@@ -1333,6 +1346,20 @@ pub fn paint_icon(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
             painter.circle_stroke(c, 7.0 * s, stroke);
             painter.line_segment([at(9.0, 8.0), at(9.0, 12.8)], stroke);
             painter.circle_filled(at(9.0, 5.4), 1.0 * s, color);
+        }
+        Icon::Plug => {
+            painter.line_segment([at(6.0, 1.8), at(6.0, 5.5)], stroke);
+            painter.line_segment([at(12.0, 1.8), at(12.0, 5.5)], stroke);
+            let body = vec![
+                at(3.5, 5.5),
+                at(14.5, 5.5),
+                at(14.5, 8.0),
+                at(11.5, 11.8),
+                at(6.5, 11.8),
+                at(3.5, 8.0),
+            ];
+            painter.add(egui::Shape::closed_line(body, stroke));
+            painter.line_segment([at(9.0, 11.8), at(9.0, 16.2)], stroke);
         }
         Icon::Download => {
             painter.line_segment([at(9.0, 2.5), at(9.0, 11.5)], stroke);
