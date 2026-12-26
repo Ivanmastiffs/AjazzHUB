@@ -52,6 +52,16 @@ impl AppPaths {
         self.config_dir.join("mouse.json")
     }
 
+    /// Settings of the GoXLR Mini; there once it is used from the app.
+    pub fn goxlr_file(&self) -> PathBuf {
+        self.config_dir.join("goxlr.json")
+    }
+
+    /// The profiles of the GoXLR Mini: mixer and microphone.
+    pub fn goxlr_profiles_file(&self) -> PathBuf {
+        self.config_dir.join("goxlr-profiles.json")
+    }
+
     /// Light profiles (one JSON file each); they roam with the settings.
     pub fn profiles_dir(&self) -> PathBuf {
         self.config_dir.join("profiles")
