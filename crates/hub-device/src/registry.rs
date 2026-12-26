@@ -21,12 +21,15 @@ pub const MOUSE_EVENT_USAGE: u16 = 0x0001;
 pub const AK33_USAGE_PAGE: u16 = 0xFF1C;
 pub const AK33_USAGE: u16 = 0x0092;
 
-/// AJAZZ product model.
+/// Product model.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Model {
     Ak820Pro,
     Aj179Pro,
     Ak33Rgb,
+    /// TC-Helicon mixer, reached through its own driver (`hub-app`'s `goxlr`
+    /// module), never through HID: no rule here recognises it.
+    GoxlrMini,
 }
 
 impl Model {
@@ -35,6 +38,7 @@ impl Model {
             Model::Ak820Pro => "AJAZZ AK820 Pro",
             Model::Aj179Pro => "AJAZZ AJ179 PRO",
             Model::Ak33Rgb => "AJAZZ AK33 RGB",
+            Model::GoxlrMini => "GoXLR Mini",
         }
     }
 }
