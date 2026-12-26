@@ -4,35 +4,51 @@
 //! - `keeper`   — the worker thread that drives the board;
 //! - `settings` — the settings, their file, and the mixer they make;
 //! - `profiles` — the profiles, and `profiles_page`, where they are chosen;
+//! - `factory`  — the profiles of the original app, as they come with it;
+//! - `driver_setup` — TC-Helicon's driver, for who has none;
 //! - `import`   — GoXLR Utility's own profiles, read to be copied;
 //! - `utility`  — GoXLR Utility: starting from its settings, closing it;
-//! - `pages`    — Mixer, Microfono, Instradamento, Luci, Impostazioni;
+//! - `pages`    — Mixer, Microfono, Instradamento, Luci, Profili;
+//! - `mixer_page` — the board, the volumes and what the chosen track does;
+//! - `mic_page` — the microphone: input, equaliser, gate and compressor;
 //! - `routing`  — the table of what is heard where;
-//! - `lighting` — colours and animations, chosen on the drawn board;
-//! - `utility_look` — its lists, wheels and sliders, as in GoXLR Utility;
+//! - `lighting` — colours and effects, chosen on the drawn board;
+//! - `icons`    — a drawing for each input and output;
+//! - `sound`    — how loud each channel is;
+//! - `white`    — the same drawing for who has the white board;
 //! - `picture`  — the drawn board: faders, buttons and chosen colours.
 
+pub mod driver_setup;
+mod factory;
+mod icons;
 mod import;
 mod keeper;
 mod lighting;
+mod mic_page;
+mod mixer_page;
 mod pages;
 mod picture;
 mod profiles;
 mod profiles_page;
 mod routing;
 mod settings;
+mod sound;
 mod utility;
-mod utility_look;
+mod white;
 
 use crate::configurator::photo_view::Cutout;
 use crate::configurator::profile::{ColorVariant, NormRect, PhotoAsset};
 use crate::tilt::Tilt;
 use eframe::egui;
+use hub_goxlr::lights::Lights;
+use hub_goxlr::show::{Eye, Phase};
 use hub_i18n::tr;
 use keeper::{Action, Board, Reply, Request, Worker};
 use profiles::{Kind, Names};
 use serde_json::Value;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
+use std::sync::PoisonError;
+use std::time::Instant;
 
 pub use pages::Page;
 
@@ -130,19 +146,12 @@ pub struct Goxlr {
     pending: Vec<Pending>,
     seq: u64,
     profiles: Names,
-    /// Where the app keeps its files.
-    folder: PathBuf,
-    /// Something a page could not do, still to be told.
-    trouble: Option<String>,
     pages: pages::Pages,
 }
 
 impl Goxlr {
     pub fn new(ctx: &egui::Context, file: PathBuf, profiles: PathBuf) -> Self {
-        let folder = file.parent().map(Path::to_owned).unwrap_or_default();
-        let mut new = Self::with(Worker::start(ctx.clone(), file, profiles));
-        new.folder = folder;
-        new
+        Self::with(Worker::start(ctx.clone(), file, profiles))
     }
 
     fn with(worker: Worker) -> Self {
@@ -154,8 +163,6 @@ impl Goxlr {
             pending: Vec::new(),
             seq: 0,
             profiles: Names::default(),
-            folder: PathBuf::new(),
-            trouble: None,
             pages: pages::Pages::default(),
         }
     }
@@ -165,6 +172,20 @@ impl Goxlr {
         self.board != Board::Absent
     }
 
+    /// Firmware and driver, for the updates; also when only the driver of a
+    /// connected board is missing.
+    pub fn installed(&self) -> Option<crate::updates::Installed> {
+        use crate::updates::{Installed, Source, Version};
+        let about = self.worker.about.lock();
+        let about = about.unwrap_or_else(PoisonError::into_inner).clone();
+        (self.present() || about.driver.is_some()).then(|| Installed {
+            title: hub_device::Model::GoxlrMini.name(),
+            firmware: about.firmware.map(Version::Parts),
+            source: Some(Source::GoxlrMini),
+            driver: about.driver,
+        })
+    }
+
     /// Whether one of its pages is on screen: changes have to be quick.
     pub fn set_open(&self, open: bool) {
         self.worker.set_open(open);
@@ -172,7 +193,7 @@ impl Goxlr {
 
     pub fn poll(&mut self) -> Option<Event> {
         let failed = |e| Event::Error(tr!("GoXLR Mini: {e}", "GoXLR Mini: {e}"));
-        let mut event = self.trouble.take().map(failed);
+        let mut event = None;
         while let Ok(reply) = self.worker.rx.try_recv() {
             match reply {
                 Reply::State {
@@ -190,6 +211,7 @@ impl Goxlr {
                         tr("Applicato alla periferica.", "Applied to the device.").into(),
                     ));
                 }
+                Reply::Told(text) => event = Some(Event::Info(text)),
                 Reply::Failed(e) => {
                     self.starting = false;
                     event = Some(failed(e));
@@ -197,6 +219,19 @@ impl Goxlr {
             }
         }
         event
+    }
+
+    /// The lights as the board shows them now, in the colours of the screen,
+    /// and where their effect is.
+    fn lights_now(&self) -> Option<(Lights, Phase)> {
+        let lights = settings::mixer(self.settings.as_ref()?).lights;
+        let clock = *self
+            .worker
+            .clock
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let phase = clock.of(&lights.animation, Instant::now());
+        Some((lights.shown(&phase, Eye::Screen), phase))
     }
 
     fn adopt(&mut self, seq: u64, board: Board, settings: Option<Value>) {
@@ -269,9 +304,9 @@ impl Goxlr {
     }
 
     /// It is shown as on its pages wherever its photo would be: while the
-    /// board is ours. There is no drawing of the white one.
+    /// board is ours.
     pub fn is_drawn(&self) -> bool {
-        self.settings.is_some() && !is_white()
+        self.settings.is_some()
     }
 
     /// The board as it is now, in the place of its photo.

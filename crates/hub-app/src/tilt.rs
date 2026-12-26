@@ -71,6 +71,13 @@ fn towards(stage: Rect, pointer: Pos2) -> Tilt {
     Tilt(at.clamp(Vec2::splat(-1.0), Vec2::splat(1.0)) * MAX)
 }
 
+/// Words on a device.
+pub struct Print {
+    pub text: String,
+    pub size: f32,
+    pub colour: Color32,
+}
+
 impl Tilt {
     pub fn scaled(self, by: f32) -> Self {
         Self(self.0 * by)
@@ -201,25 +208,25 @@ impl Tilt {
     }
 
     /// Words written on the device drawn in `rect`, centred in `at`.
-    pub fn text(self, painter: &Painter, rect: Rect, at: Pos2, text: String, size: f32) {
-        let colour = Color32::from_gray(150);
-        let galley = painter.layout_no_wrap(text, egui::FontId::proportional(size), colour);
+    pub fn text(self, painter: &Painter, rect: Rect, at: Pos2, text: Print) {
+        let size = text.size;
+        let colour = text.colour;
+        let galley = painter.layout_no_wrap(text.text, egui::FontId::proportional(size), colour);
         let corner = at - galley.size() / 2.0;
         if self.is_flat() {
             painter.galley(corner, galley, colour);
             return;
         }
-        let ctx = painter.ctx();
-        let words = Shape::galley(corner, galley, colour);
-        let shape = egui::epaint::ClippedShape::new(Rect::EVERYTHING, words);
-        for primitive in ctx.tessellate(vec![shape], ctx.pixels_per_point()) {
-            if let egui::epaint::Primitive::Mesh(mut mesh) = primitive.primitive {
-                for vertex in &mut mesh.vertices {
-                    vertex.pos = self.project(rect, vertex.pos, 0.0);
-                }
-                painter.add(Shape::mesh(mesh));
-            }
-        }
+        // The glyphs of the font end exactly where the letter does: leaning,
+        // their edges would cut it. So the words are a picture with room
+        // around them.
+        let small = size * painter.pixels_per_point() < SMALL;
+        let Some(words) = written(painter.ctx(), galley.text(), small) else {
+            return;
+        };
+        let part = Rect::from_center_size(at, words.resolution_vec2() * (size / WRITTEN));
+        let all = Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0));
+        self.image(painter, words.id(), [rect, part], all, colour);
     }
 
     /// The content of a keyboard's display: `glass` in black with the
@@ -249,6 +256,85 @@ impl Tilt {
         }
         true
     }
+}
+
+/// Size of the letters in the pictures of words, and the room around them,
+/// in pixels. Large, as they are only made smaller.
+const WRITTEN: f32 = 48.0;
+const ROOM: usize = 12;
+/// Below this, in pixels, the font draws its lines a whole pixel wide:
+/// thinner ones would look paler than on the device at rest.
+const SMALL: f32 = 14.0;
+
+/// `text` in white, written once and kept.
+fn written(ctx: &egui::Context, text: &str, bold: bool) -> Option<egui::TextureHandle> {
+    let id = Id::unique(("words-on-device", text, bold));
+    if let Some(cached) = ctx.data(|d| d.get_temp(id)) {
+        return Some(cached);
+    }
+    let options = egui::TextureOptions {
+        mipmap_mode: Some(egui::TextureFilter::Linear),
+        ..egui::TextureOptions::LINEAR
+    };
+    let mut image = write(ctx, text)?;
+    if bold {
+        image = thicker(&image);
+    }
+    let words = ctx.load_texture("words", image, options);
+    ctx.data_mut(|d| d.insert_temp(id, words.clone()));
+    Some(words)
+}
+
+/// The same words with their lines a pixel wider on each side.
+fn thicker(words: &egui::ColorImage) -> egui::ColorImage {
+    let [w, h] = words.resolution();
+    let pixels = (0..w * h).map(|i| {
+        let (x, y) = (i % w, i / w);
+        let near = [
+            (x, y),
+            (x.saturating_sub(1), y),
+            ((x + 1).min(w - 1), y),
+            (x, y.saturating_sub(1)),
+            (x, (y + 1).min(h - 1)),
+        ];
+        let near = near.map(|(x, y)| words.pixels()[y * w + x]);
+        near.into_iter().max_by_key(|c| c.a()).unwrap_or_default()
+    });
+    egui::ColorImage::new([w, h], pixels.collect())
+}
+
+/// The letters taken one by one from the font's own picture.
+fn write(ctx: &egui::Context, text: &str) -> Option<egui::ColorImage> {
+    let scale = ctx.pixels_per_point();
+    let font = egui::FontId::proportional(WRITTEN / scale);
+    let (galley, letters) = ctx.fonts_mut(|f| {
+        let galley = f.layout_no_wrap(text.to_owned(), font, Color32::WHITE);
+        (galley, f.image())
+    });
+    let [w, h] = [galley.size().x, galley.size().y].map(|s| (s * scale).ceil() as usize + 2 * ROOM);
+    let from_w = letters.resolution()[0];
+    let mut pixels = vec![Color32::TRANSPARENT; w * h];
+    for row in &galley.rows {
+        for corners in row.visuals.mesh.vertices.as_chunks::<4>().0 {
+            let [first, last] = [&corners[0], &corners[3]];
+            let to = (row.pos + first.pos.to_vec2()) * scale + Vec2::splat(ROOM as f32);
+            let [left, top] = [first.uv.x as usize, first.uv.y as usize];
+            for y in top..last.uv.y as usize {
+                for x in left..last.uv.x as usize {
+                    let at = to.round() + Vec2::new((x - left) as f32, (y - top) as f32);
+                    if at.x < 0.0 || at.x >= w as f32 || at.y < 0.0 || at.y >= h as f32 {
+                        continue;
+                    }
+                    let letter = letters.pixels().get(y * from_w + x)?;
+                    let pixel = &mut pixels[at.y as usize * w + at.x as usize];
+                    if letter.a() > pixel.a() {
+                        *pixel = *letter;
+                    }
+                }
+            }
+        }
+    }
+    Some(egui::ColorImage::new([w, h], pixels))
 }
 
 /// Height of a mouse's back over its outline, 0 to 1, at `uv` in the photo:
@@ -330,7 +416,12 @@ mod tests {
                 let painter = ui.ctx().debug_painter();
                 let uv = Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0));
                 tilt.image(&painter, TextureId::User(1), [rect, part], uv, Color32::RED);
-                tilt.text(&painter, rect, part.center(), "50%".into(), 14.0);
+                let words = Print {
+                    text: "50%".into(),
+                    size: 14.0,
+                    colour: Color32::WHITE,
+                };
+                tilt.text(&painter, rect, part.center(), words);
             });
             let all = out.shapes.iter().map(|s| s.shape.visual_bounding_rect());
             all.filter(|r| r.is_positive()).collect::<Vec<_>>()
@@ -344,6 +435,38 @@ mod tests {
         for (flat, turned) in flat.iter().zip(&turned) {
             assert!(flat.center().distance(part.center()) < 3.0);
             assert!(turned.center().distance(to) < 3.0);
+        }
+    }
+
+    /// The words are whole, with room on every side: nothing of a letter is
+    /// cut when they lean.
+    #[test]
+    fn words_have_room_around_them() {
+        for scale in [1.0, 1.25, 2.0] {
+            let ctx = egui::Context::default();
+            ctx.set_pixels_per_point(scale);
+            for text in ["100%", "7%", "Microfono"] {
+                let mut image = None;
+                for _ in 0..2 {
+                    let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+                        image = write(ui.ctx(), text).map(|i| thicker(&i));
+                    });
+                }
+                let image = image.unwrap();
+                let [w, h] = image.resolution();
+                let ink = |x: usize, y: usize| image.pixels()[y * w + x].a() > 0;
+                let edge = ROOM / 2;
+                let mut columns = 0;
+                for x in 0..w {
+                    let any = (0..h).any(|y| ink(x, y));
+                    assert!(!any || (edge..w - edge).contains(&x), "{text} {scale}");
+                    columns += usize::from(any);
+                }
+                for y in (0..edge).chain(h - edge..h) {
+                    assert!((0..w).all(|x| !ink(x, y)), "{text} {scale}");
+                }
+                assert!(columns > (w - 2 * ROOM) / 2, "{text} {scale}: {columns}");
+            }
         }
     }
 

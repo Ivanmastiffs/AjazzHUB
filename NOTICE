@@ -35,10 +35,13 @@ The crate crates/hub-goxlr is based on its goxlr-usb crate. Both are under
 the MIT License: goxlr-utility Copyright (c) 2022 - 2024 Craig McLure,
 Nathan Adams; goxlr-ui Copyright (c) 2022 Craig McLure. The licence text is
 in crates/hub-goxlr/LICENSE-GOXLR-UTILITY.
-The mixer and lighting pages are laid out as those of goxlr-ui, with its words and
-colours. Its typeface, crates/hub-app/assets/goxlr/LeagueMono-NarrowRegular.ttf,
-is League Mono, Copyright (c) 2020 by Tyler Finck, under the SIL Open Font
-License 1.1 (LICENSE-LEAGUE-MONO, beside it).
+The default profiles in crates/hub-app/assets/goxlr/profiles are those of
+the official GoXLR App, Copyright 2022 Music Tribe Brands CA Ltd., taken
+from the GoXLR Utility project under the licence in the same folder
+(LICENSE-MUSIC-TRIBE).
+TC-Helicon's driver is not part of this project: when missing, the app
+downloads the manufacturer's signed setup from the GoXLR Utility project's
+server.
 "TC-Helicon" and "GoXLR" are trademarks of their respective owners. This
 project is not affiliated with them or with the GoXLR Utility project.
 

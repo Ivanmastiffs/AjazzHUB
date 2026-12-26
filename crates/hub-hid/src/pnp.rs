@@ -7,8 +7,8 @@ use crate::{BleDeviceInfo, DriverInfo, PairedBleDevice, parse_ble_service_id};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use windows_sys::Win32::Devices::DeviceAndDriverInstallation::{
     CM_GETIDLIST_FILTER_ENUMERATOR, CM_Get_DevNode_PropertyW, CM_Get_Device_ID_List_SizeW,
-    CM_Get_Device_ID_ListW, CM_Get_Parent, CM_LOCATE_DEVNODE_PHANTOM, CM_Locate_DevNodeW,
-    CR_BUFFER_SMALL, CR_SUCCESS,
+    CM_Get_Device_ID_ListW, CM_Get_Parent, CM_LOCATE_DEVNODE_NORMAL, CM_LOCATE_DEVNODE_PHANTOM,
+    CM_Locate_DevNodeW, CR_BUFFER_SMALL, CR_SUCCESS,
 };
 use windows_sys::Win32::Devices::Properties::{
     DEVPKEY_Device_DriverInfPath, DEVPKEY_Device_DriverProvider, DEVPKEY_Device_FriendlyName,
@@ -49,6 +49,16 @@ impl DevNode {
         // SAFETY: valid out-pointer and NUL-terminated instance ID.
         let cr =
             unsafe { CM_Locate_DevNodeW(&mut devinst, id_w.as_ptr(), CM_LOCATE_DEVNODE_PHANTOM) };
+        (cr == CR_SUCCESS).then_some(Self(devinst))
+    }
+
+    /// Finds the device node of a connected device.
+    fn present(instance_id: &str) -> Option<Self> {
+        let id_w = wide(instance_id);
+        let mut devinst = 0u32;
+        // SAFETY: valid out-pointer and NUL-terminated instance ID.
+        let cr =
+            unsafe { CM_Locate_DevNodeW(&mut devinst, id_w.as_ptr(), CM_LOCATE_DEVNODE_NORMAL) };
         (cr == CR_SUCCESS).then_some(Self(devinst))
     }
 
@@ -124,6 +134,16 @@ fn filetime_to_system_time(ticks: u64) -> Option<SystemTime> {
 pub(crate) fn function_driver(collection_instance_id: &str) -> Option<DriverInfo> {
     let parent = DevNode::locate(collection_instance_id)?.parent()?;
     Some(parent.driver())
+}
+
+/// Driver of a connected USB device, whether it has one or not.
+pub(crate) fn usb_driver(vendor: u16, product: u16) -> Option<DriverInfo> {
+    let prefix = format!(r"USB\VID_{vendor:04X}&PID_{product:04X}\");
+    device_ids("USB")
+        .iter()
+        .filter(|id| id.to_ascii_uppercase().starts_with(&prefix))
+        .find_map(|id| DevNode::present(id))
+        .map(DevNode::driver)
 }
 
 /// Walks up from a HID collection to its `BTHLE\DEV_<address>` ancestor.

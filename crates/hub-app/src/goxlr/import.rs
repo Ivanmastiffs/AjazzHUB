@@ -93,7 +93,7 @@ fn read_folder(
     found
 }
 
-fn read_file(path: &Path) -> Result<Vec<u8>, String> {
+pub(super) fn read_file(path: &Path) -> Result<Vec<u8>, String> {
     let size = std::fs::metadata(path).map_err(|e| e.to_string())?.len();
     if size > FILE_LIMIT {
         return Err(too_big());
@@ -156,13 +156,13 @@ fn zip_entry<'a>(zip: &'a [u8], wanted: &str) -> Option<(usize, &'a [u8])> {
     None
 }
 
-fn unzip(zip: &[u8], wanted: &str) -> Result<Vec<u8>, String> {
+pub(super) fn unzip(zip: &[u8], wanted: &str, limit: usize) -> Result<Vec<u8>, String> {
     use miniz_oxide::inflate::{TINFLStatus, decompress_to_vec_with_limit};
     let (method, data) = zip_entry(zip, wanted).ok_or_else(not_a_profile)?;
     match method {
-        0 if data.len() > XML_LIMIT => Err(too_big()),
+        0 if data.len() > limit => Err(too_big()),
         0 => Ok(data.to_vec()),
-        8 => decompress_to_vec_with_limit(data, XML_LIMIT).map_err(|e| match e.status {
+        8 => decompress_to_vec_with_limit(data, limit).map_err(|e| match e.status {
             TINFLStatus::HasMoreOutput => too_big(),
             _ => damaged(),
         }),
@@ -422,7 +422,7 @@ fn mute_state(target: Option<bool>, all: Option<bool>) -> Option<Value> {
 /// not say is not there, unless GoXLR Utility gives it a value other than
 /// our default.
 pub fn mixer_profile(bytes: &[u8]) -> Result<Value, String> {
-    let xml = unzip(bytes, "profile.xml")?;
+    let xml = unzip(bytes, "profile.xml", XML_LIMIT)?;
     let elements = elements(&String::from_utf8_lossy(&xml))?;
     let find = |name: &str| elements.iter().find(|e| e.name == name);
     if find("ValueTreeRoot").is_none() {

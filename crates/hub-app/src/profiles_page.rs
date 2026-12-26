@@ -2,16 +2,18 @@
 //! lighting, both key layers, the macro library and optionally the display
 //! picture. Applying one rewrites all of them, always in the same order
 //! (macros, base layer, Fn layer, lighting, display), so switching profile
-//! gives the same keyboard every time whatever was on it before.
+//! gives the same keyboard every time whatever was on it before. A click on
+//! a profile applies it, as on the pages of the other devices.
 //!
 //! New profiles are taken from what AJAZZ HUB last applied to the keyboard,
 //! so the user's existing changes (Home → Stamp) are part of them. Export
-//! writes a self-contained JSON (picture embedded) to Downloads; import takes
-//! a JSON dropped on the page.
+//! writes a self-contained JSON (picture embedded); import takes one, chosen
+//! or dropped on the page.
 
 use crate::display::DisplayPage;
 use crate::keymaps::KeymapEditor;
 use crate::lighting::{self, to_operation};
+use crate::share::{self, Picked, Share};
 use crate::theme::palette;
 use crate::ui_kit::{self as kit, Icon};
 use eframe::egui::{self, RichText};
@@ -100,7 +102,10 @@ pub struct ProfilesPage {
     /// Name field of the selected profile.
     name_edit: String,
     confirm_delete: bool,
+    /// The profile the user clicked, to be applied as soon as it can.
+    wanted: Option<String>,
     job: Option<Job>,
+    share: Share,
 }
 
 impl ProfilesPage {
@@ -113,7 +118,9 @@ impl ProfilesPage {
             loaded: None,
             name_edit: String::new(),
             confirm_delete: false,
+            wanted: None,
             job: None,
+            share: Share::default(),
         };
         page.refresh();
         page
@@ -139,6 +146,7 @@ impl ProfilesPage {
 
     fn select(&mut self, name: Option<String>) -> Option<Event> {
         self.confirm_delete = false;
+        self.wanted = None;
         self.selected = name;
         self.loaded = None;
         let name = self.selected.clone()?;
@@ -182,26 +190,28 @@ impl ProfilesPage {
 
         kit::page_header(ui, tr("Profili", "Profiles"), None);
         let list_width = 280.0_f32.min(ui.available_width() * 0.4);
-        ui.horizontal_top(|ui| {
-            ui.vertical(|ui| {
-                ui.set_width(list_width);
-                // Library and import/export in one card.
-                kit::panel(ui, |ui| {
-                    if let Some(e) = self.library(ui, inputs) {
-                        event = Some(e);
-                    }
-                    if let Some(e) = self.share_card(ui) {
+        kit::page_scroll(ui, |ui| {
+            ui.horizontal_top(|ui| {
+                ui.vertical(|ui| {
+                    ui.set_width(list_width);
+                    // Library and import/export in one card.
+                    kit::panel(ui, |ui| {
+                        if let Some(e) = self.library(ui, inputs) {
+                            event = Some(e);
+                        }
+                        if let Some(e) = self.share_card(ui) {
+                            event = Some(e);
+                        }
+                    });
+                });
+                ui.add_space(16.0);
+                ui.vertical(|ui| {
+                    ui.set_max_width(640.0);
+                    if let Some(e) = self.detail_card(ui, inputs) {
                         event = Some(e);
                     }
                 });
-            });
-            ui.add_space(16.0);
-            ui.vertical(|ui| {
-                ui.set_max_width(640.0);
-                if let Some(e) = self.detail_card(ui, inputs) {
-                    event = Some(e);
-                }
-            });
+            })
         });
         event
     }
@@ -229,8 +239,12 @@ impl ProfilesPage {
                         }
                     }
                 });
-            if let Some(name) = clicked {
-                event = self.select(Some(name));
+            if let Some(name) = clicked.filter(|_| !self.busy()) {
+                event = self.select(Some(name.clone()));
+                // Not the active one again: changes made since would be lost.
+                if inputs.active != Some(name.as_str()) {
+                    self.wanted = Some(name);
+                }
             }
             ui.add_space(8.0);
             if ui
@@ -267,96 +281,34 @@ impl ProfilesPage {
     }
 
     fn share_card(&mut self, ui: &mut egui::Ui) -> Option<Event> {
-        let mut event = None;
-        kit::section(ui, tr("Importa ed esporta", "Import and export"), |ui| {
-            let hovering = ui.ctx().input(|i| !i.raw.hovered_files.is_empty());
-            if hovering {
-                ui.label(
-                    RichText::new(tr(
-                        "Rilascia il file per importarlo",
-                        "Drop the file to import it",
-                    ))
-                    .strong(),
-                );
-            } else {
-                kit::note(
-                    ui,
-                    tr(
-                        "Trascina qui un file .json per importarlo.",
-                        "Drop a .json file here to import it.",
-                    ),
-                );
+        let selected = self.selected.clone();
+        let enabled = !self.busy();
+        match share::section(ui, &mut self.share, enabled, selected.as_deref())? {
+            Picked::Import(file) => Some(self.import(&file)),
+            Picked::Export(file) => {
+                let name = selected?;
+                Some(match self.store.export(&name, &self.media, &file) {
+                    Ok(()) => Event::Info(share::exported(&name, &file)),
+                    Err(e) => Event::Error(share::export_failed(e)),
+                })
             }
-            ui.add_space(4.0);
-            // One row: open the folder on the left, export on the right.
-            let (row, _) = ui
-                .allocate_exact_size(egui::vec2(ui.available_width(), 30.0), egui::Sense::hover());
-            let mut left = ui.new_child(
-                egui::UiBuilder::new()
-                    .max_rect(row)
-                    .layout(egui::Layout::left_to_right(egui::Align::Center)),
-            );
-            let open = left.add(
-                egui::Button::new(tr("Apri cartella", "Open folder"))
-                    .min_size(egui::vec2(110.0, 30.0)),
-            );
-            let mut right = ui.new_child(
-                egui::UiBuilder::new()
-                    .max_rect(row)
-                    .layout(egui::Layout::right_to_left(egui::Align::Center)),
-            );
-            if right
-                .add_enabled(
-                    self.selected.is_some(),
-                    egui::Button::new(tr("Esporta", "Export")).min_size(egui::vec2(110.0, 30.0)),
-                )
-                .on_hover_text(tr(
-                    "Un file .json con tutto il profilo, immagine del display compresa",
-                    "A .json file with the whole profile, display image included",
-                ))
-                .clicked()
-                && let Some(name) = self.selected.clone()
-            {
-                event = Some(self.export(&name));
-            }
-            if open.clicked() {
-                let dir = self.store.dir().to_owned();
-                let result = std::fs::create_dir_all(&dir)
-                    .and_then(|()| std::process::Command::new("explorer").arg(&dir).spawn());
-                if let Err(e) = result {
-                    event = Some(Event::Error(tr!(
-                        "Impossibile aprire {}: {e}",
-                        "Cannot open {}: {e}",
-                        dir.display()
-                    )));
-                }
-            }
-        });
-        event
+        }
     }
 
-    fn export(&mut self, name: &str) -> Event {
-        let Some(dir) = downloads_dir() else {
-            return Event::Error(
-                tr(
-                    "Cartella Download non trovata",
-                    "Downloads folder not found",
-                )
-                .into(),
-            );
-        };
-        let dest = free_file(&dir, name);
-        let media = self.media_dir();
-        match self.store.export(name, &media, &dest) {
-            Ok(()) => {
-                show_in_explorer(&dest);
+    fn import(&mut self, file: &Path) -> Event {
+        if let Some(why) = share::wrong_device(file, "AK820 Pro") {
+            return Event::Error(share::import_failed(why));
+        }
+        match self.store.import(file, &self.media) {
+            Ok(name) => {
+                self.refresh();
+                self.select(Some(name.clone()));
                 Event::Info(tr!(
-                    "Profilo «{name}» esportato in {}",
-                    "Profile “{name}” exported to {}",
-                    dest.display()
+                    "Profilo importato come «{name}»",
+                    "Profile imported as “{name}”"
                 ))
             }
-            Err(e) => Event::Error(tr!("Esportazione non riuscita: {e}", "Export failed: {e}")),
+            Err(e) => Event::Error(share::import_failed(e)),
         }
     }
 
@@ -364,41 +316,13 @@ impl ProfilesPage {
         self.media.clone()
     }
 
-    /// Imports `.json` files dropped on the window while this page is shown.
+    /// Imports the files dropped on the window while this page is shown.
     fn take_dropped(&mut self, ui: &egui::Ui) -> Option<Event> {
-        let dropped: Vec<PathBuf> = ui.ctx().input(|i| {
-            i.raw
-                .dropped_files
-                .iter()
-                .map(|f| f.path().to_path_buf())
-                .collect()
-        });
-        let mut event = None;
-        for path in dropped {
-            let is_json = path
-                .extension()
-                .is_some_and(|e| e.eq_ignore_ascii_case("json"));
-            if !is_json {
-                event = Some(Event::Error(tr!(
-                    "{}: non è un profilo (serve un file .json)",
-                    "{}: not a profile (a .json file is needed)",
-                    path.display()
-                )));
-                continue;
-            }
-            event = Some(match self.store.import(&path, &self.media) {
-                Ok(name) => {
-                    self.refresh();
-                    self.select(Some(name.clone()));
-                    Event::Info(tr!(
-                        "Profilo importato come «{name}»",
-                        "Profile imported as “{name}”"
-                    ))
-                }
-                Err(e) => Event::Error(tr!("Importazione non riuscita: {e}", "Import failed: {e}")),
-            });
+        if self.busy() {
+            return None;
         }
-        event
+        let files = share::dropped(ui);
+        files.iter().map(|file| self.import(file)).last()
     }
 
     // -------------------------------------------------------------- detail
@@ -566,7 +490,6 @@ impl ProfilesPage {
             );
             kit::divider(ui);
 
-            // Apply on the right, update from the keyboard on the left.
             let (applied, update) = self.apply_section(ui, &profile, inputs, !in_sync);
             if let Some(e) = applied {
                 event = Some(e);
@@ -590,8 +513,9 @@ impl ProfilesPage {
         event
     }
 
-    /// Apply and «Aggiorna» (save what the keyboard has now into the
-    /// profile). Returns the apply event and whether «Aggiorna» was clicked.
+    /// Applies the profile the user clicked, and «Aggiorna» (save what the
+    /// keyboard has now into the profile). Returns the apply event and
+    /// whether «Aggiorna» was clicked.
     fn apply_section(
         &mut self,
         ui: &mut egui::Ui,
@@ -618,16 +542,10 @@ impl ProfilesPage {
                 .request_repaint_after(std::time::Duration::from_millis(150));
             return (None, false);
         }
-        let replaces = profile.keys.is_some() && inputs.keys.anything_pending();
-        let ready = inputs.writes_enabled && target.is_ok() && !other_write;
-        let (update, apply) = kit::action_bar_with(
+        let update = kit::auto_bar(
             ui,
-            replaces.then_some(tr(
-                "Sostituisce le modifiche non applicate.",
-                "Replaces the changes not applied.",
-            )),
+            None,
             Some((tr("Aggiorna", "Update"), can_update && !self.busy())),
-            (tr("Applica", "Apply"), ready),
         );
         let update = update.is_some_and(|u| {
             u.on_hover_text(tr(
@@ -636,7 +554,13 @@ impl ProfilesPage {
             ))
             .clicked()
         });
-        if apply.clicked()
+        // Another write is waited for; what cannot be written now is not
+        // written later by itself.
+        if !inputs.writes_enabled || target.is_err() {
+            self.wanted = None;
+        }
+        if !other_write
+            && self.wanted.take_if(|w| *w == profile.name).is_some()
             && let Ok(device) = &target
         {
             event = Some(self.start(
@@ -982,38 +906,6 @@ fn short_summary(p: &Profile) -> String {
     }
 }
 
-fn downloads_dir() -> Option<PathBuf> {
-    let dir = PathBuf::from(std::env::var_os("USERPROFILE")?).join("Downloads");
-    dir.is_dir().then_some(dir)
-}
-
-/// `dir/<name>.json`, or `dir/<name> (2).json`, … if taken.
-fn free_file(dir: &Path, name: &str) -> PathBuf {
-    let first = dir.join(format!("{name}.json"));
-    if !first.exists() {
-        return first;
-    }
-    (2..)
-        .map(|n| dir.join(format!("{name} ({n}).json")))
-        .find(|p| !p.exists())
-        .unwrap_or(first)
-}
-
-fn show_in_explorer(path: &Path) {
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        let result = std::process::Command::new("explorer")
-            .raw_arg(format!("/select,\"{}\"", path.display()))
-            .spawn();
-        if let Err(e) = result {
-            tracing::warn!(error = %e, "cannot show the exported profile");
-        }
-    }
-    #[cfg(not(windows))]
-    let _ = path;
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1045,23 +937,5 @@ mod tests {
             "{}",
             short_summary(&p)
         );
-    }
-
-    #[test]
-    fn export_names_do_not_overwrite() {
-        let dir = tempfile_dir();
-        let a = free_file(&dir, "Gioco");
-        std::fs::write(&a, "{}").unwrap();
-        assert_eq!(
-            free_file(&dir, "Gioco").file_name().unwrap(),
-            "Gioco (2).json"
-        );
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    fn tempfile_dir() -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("ajazz-hub-test-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
     }
 }

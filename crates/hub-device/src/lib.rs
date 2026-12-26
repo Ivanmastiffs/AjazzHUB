@@ -22,7 +22,7 @@ pub mod write;
 
 pub use detector::{Detector, Snapshot, scan};
 pub use hub_hid::{
-    BleDeviceInfo, Bus, DriverInfo, HidInterface, LocalTime, ProcessInfo, local_time,
+    BleDeviceInfo, Bus, DriverInfo, HidInterface, LocalTime, ProcessInfo, local_time, usb_driver,
 };
 pub use model::{PhysicalDevice, group};
 pub use registry::{Connection, DetectedDevice, Model, ProtocolFamily, Recognition, Support};

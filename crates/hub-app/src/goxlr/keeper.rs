@@ -5,16 +5,23 @@
 //! when GoXLR Utility starts, the board is left to it at once.
 
 use super::profiles::{Kind, Names, Profiles};
+use super::sound::{self, Levels};
 use super::{settings, utility};
+use crate::share;
+use crate::updates::Driver;
 use eframe::egui;
+use hub_goxlr::lights::AnimationMode;
 use hub_goxlr::mixer::Mixer;
+use hub_goxlr::protocol::Channel;
+use hub_goxlr::protocol::{PRODUCT_MINI, VENDOR};
+use hub_goxlr::show::Clock;
 use hub_goxlr::{Program, Session};
 use hub_i18n::tr;
 use serde_json::Value;
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -22,6 +29,10 @@ use std::time::{Duration, Instant};
 /// on a page can be: with a page open, and otherwise.
 const WAIT_OPEN: Duration = Duration::from_millis(30);
 const WAIT_IDLE: Duration = Duration::from_millis(100);
+/// From a moment of an effect to the next.
+const FRAME: Duration = Duration::from_millis(50);
+/// How often the microphone's level is asked, if it shows on the page.
+const LISTEN: Duration = Duration::from_millis(50);
 /// How often the other programs are looked for while the board is ours.
 const GUARD: Duration = Duration::from_millis(500);
 /// How often the board is looked for while it is not.
@@ -56,6 +67,15 @@ pub enum Action {
         new: String,
     },
     Delete(String),
+    /// Back to what it says in the original app.
+    Restore(String),
+    /// Written to a file.
+    Export {
+        name: String,
+        file: PathBuf,
+    },
+    /// A new one from a file, not used yet.
+    Import(PathBuf),
 }
 
 /// Who has the board.
@@ -73,6 +93,13 @@ pub enum Board {
     },
 }
 
+/// What is installed for the board, as far as it is known.
+#[derive(Debug, Clone, Default)]
+pub struct About {
+    pub firmware: Option<[u32; 4]>,
+    pub driver: Option<Driver>,
+}
+
 pub enum Reply {
     /// The settings after every change up to `seq`.
     State {
@@ -85,12 +112,18 @@ pub enum Reply {
     AskPhantom(String),
     /// Changes taken by the board.
     Applied,
+    /// Something else was done.
+    Told(String),
     Failed(String),
 }
 
 pub struct Worker {
     tx: Option<Sender<Request>>,
     pub rx: Receiver<Reply>,
+    pub levels: Levels,
+    /// Where the effect of the lights is.
+    pub clock: Arc<Mutex<Clock>>,
+    pub about: Arc<Mutex<About>>,
     open: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
@@ -100,7 +133,17 @@ impl Worker {
         let (tx, requests) = channel();
         let (replies, rx) = channel();
         let open = Arc::new(AtomicBool::new(false));
+        let levels = Levels::default();
+        let clock = Arc::<Mutex<Clock>>::default();
+        let about = Arc::<Mutex<About>>::default();
+        let listen = Arc::new(AtomicBool::new(false));
+        let outputs = (levels.clone(), Arc::downgrade(&listen));
+        std::thread::spawn(move || sound::follow(outputs.0, outputs.1));
         let keeper = Keeper {
+            levels: levels.clone(),
+            clock: clock.clone(),
+            about: about.clone(),
+            listen,
             requests,
             replies,
             open: open.clone(),
@@ -119,6 +162,9 @@ impl Worker {
         Self {
             tx: Some(tx),
             rx,
+            levels,
+            clock,
+            about,
             open,
             thread: Some(thread),
         }
@@ -130,6 +176,9 @@ impl Worker {
         Self {
             tx: None,
             rx: channel().1,
+            levels: Levels::default(),
+            clock: Arc::default(),
+            about: Arc::default(),
             open: Arc::default(),
             thread: None,
         }
@@ -165,6 +214,11 @@ impl Drop for Worker {
 struct Closed;
 
 struct Keeper {
+    levels: Levels,
+    clock: Arc<Mutex<Clock>>,
+    about: Arc<Mutex<About>>,
+    /// The sound is followed: a page shows it.
+    listen: Arc<AtomicBool>,
     requests: Receiver<Request>,
     replies: Sender<Reply>,
     open: Arc<AtomicBool>,
@@ -188,6 +242,7 @@ impl Keeper {
     fn run(mut self) {
         while let Ok(session) = self.wait_board() {
             let done = self.drive(session);
+            self.listen.store(false, Ordering::Relaxed);
             self.save();
             if done.is_err() {
                 return;
@@ -237,7 +292,7 @@ impl Keeper {
                 // Still starting, or closing.
                 Err(_) => self.shown != Board::Absent,
             },
-            _ => hub_goxlr::find().is_ok_and(|found| found.minis > 0),
+            _ => self.find(),
         };
         if present && other.is_none() && saved {
             match Session::open() {
@@ -254,6 +309,33 @@ impl Keeper {
             let _ = self.show(board);
         }
         None
+    }
+
+    /// Whether a board is connected, with what is known of its driver.
+    fn find(&self) -> bool {
+        let found = hub_goxlr::find();
+        let driver = match &found {
+            Ok(found) if found.minis > 0 => {
+                found.driver.as_ref().map(|v| Driver::Version(v.0.clone()))
+            }
+            // Windows sees it even without TC-Helicon's driver.
+            _ => hub_device::usb_driver(VENDOR as u16, PRODUCT_MINI as u16).and_then(|d| {
+                match (&found, d.problem_code) {
+                    (Err(hub_goxlr::Error::NoDriver), _) => Some(Driver::Missing),
+                    (_, Some(code)) if code != 0 => Some(Driver::Problem(code)),
+                    _ => None,
+                }
+            }),
+        };
+        let mut about = self.about.lock().unwrap_or_else(PoisonError::into_inner);
+        if about.firmware.is_some() || about.driver != driver {
+            self.ctx.request_repaint();
+        }
+        *about = About {
+            firmware: None,
+            driver,
+        };
+        found.is_ok_and(|found| found.minis > 0)
     }
 
     /// The first time the settings are GoXLR Utility's, if it is running.
@@ -284,6 +366,13 @@ impl Keeper {
                     }
                     std::thread::sleep(Duration::from_millis(200));
                 }
+                // Or it would take the board back at the next start.
+                if let Some(folder) = self.file.parent()
+                    && let Err(e) = std::fs::create_dir_all(folder)
+                        .and_then(|()| utility::no_longer_start(folder))
+                {
+                    tracing::warn!(error = %e, "GoXLR Utility still starts with Windows");
+                }
                 // The driver has to notice that it has gone.
                 std::thread::sleep(Duration::from_secs(1));
             }
@@ -303,29 +392,67 @@ impl Keeper {
             return Ok(());
         };
         let mut mixer = settings::mixer(current);
+        // From the beginning, whatever it was doing.
+        *self.clock.lock().unwrap_or_else(PoisonError::into_inner) = Clock::default();
+        self.play(&mut mixer, Instant::now());
         if let Err(e) = session.apply(&mut mixer) {
             self.fail(e.to_string());
             return Ok(());
         }
         tracing::info!(firmware = %session.firmware(), "driving the GoXLR Mini");
+        self.about
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .firmware = Some(session.firmware().0);
         self.failure = None;
         let ours = Board::Ours {
             stream2: session.firmware().has_stream2(),
         };
         self.show(ours)?;
         let mut guard = Instant::now();
+        let mut listened = Instant::now();
+        let mut played = Instant::now();
         loop {
-            let changed = self.take_changes(&mut mixer)?;
+            let changed = self.take_changes(&mut mixer);
+            if changed.is_err() && mixer.lights.animation.mode != AnimationMode::None {
+                // With the app closed the board goes on by itself.
+                mixer.playing = None;
+                let _ = session.apply(&mut mixer);
+            }
+            let changed = changed?;
+            let open = self.open.load(Ordering::Relaxed);
+            self.listen.store(open, Ordering::Relaxed);
             let wait = if changed {
                 Duration::ZERO
-            } else if self.open.load(Ordering::Relaxed) {
+            } else if open {
                 WAIT_OPEN
             } else {
                 WAIT_IDLE
             };
+            let animated = mixer.lights.animation.mode != AnimationMode::None;
+            let wait = if animated {
+                wait.min(FRAME.saturating_sub(played.elapsed()))
+            } else {
+                wait
+            };
+            // The hands on the faders wake this up more often than needed.
+            if changed || played.elapsed() + wait >= FRAME {
+                played = Instant::now() + wait;
+                self.play(&mut mixer, played);
+            }
             if let Err(e) = session.follow(&mut mixer, wait) {
                 self.fail(e.to_string());
                 return Ok(());
+            }
+            if open && listened.elapsed() > LISTEN {
+                listened = Instant::now();
+                match session.mic_level() {
+                    Ok(level) => self.levels.set(Channel::Mic, 10f32.powf(level / 20.0)),
+                    Err(e) => {
+                        self.fail(e.to_string());
+                        return Ok(());
+                    }
+                }
             }
             let moved = self
                 .settings
@@ -354,6 +481,13 @@ impl Keeper {
         }
     }
 
+    /// The lights as their effect has them at that moment.
+    fn play(&self, mixer: &mut Mixer, at: Instant) {
+        let mut clock = self.clock.lock().unwrap_or_else(PoisonError::into_inner);
+        clock.follow(mixer.lights.animation, at);
+        mixer.playing = Some(clock.at(at));
+    }
+
     /// The first time, those of GoXLR Utility are copied; the settings in
     /// use always have a profile to be kept in.
     fn open_profiles(&mut self) {
@@ -376,7 +510,41 @@ impl Keeper {
         let (Some(profiles), Some(settings)) = (&mut self.profiles, &mut self.settings) else {
             return false;
         };
+        // These do not touch the board.
+        let told = match &action {
+            Action::Export { name, file } => Some(
+                profiles
+                    .export(kind, name, settings, file)
+                    .map(|()| share::exported(name, file))
+                    .map_err(share::export_failed),
+            ),
+            Action::Import(file) => Some(
+                profiles
+                    .import(kind, file)
+                    .and_then(|name| profiles.save().map(|()| name).map_err(|e| e.to_string()))
+                    .map(|name| {
+                        tr!(
+                            "Profilo importato come «{name}»",
+                            "Profile imported as “{name}”"
+                        )
+                    })
+                    .map_err(share::import_failed),
+            ),
+            _ => None,
+        };
+        if let Some(told) = told {
+            self.failure = None;
+            match told {
+                Ok(text) => {
+                    let _ = self.replies.send(Reply::Told(text));
+                }
+                Err(e) => self.fail(e),
+            }
+            let _ = self.show(self.shown);
+            return false;
+        }
         let result = match action {
+            Action::Export { .. } | Action::Import(_) => Ok(()),
             Action::Use { name, phantom } => {
                 let now = settings.pointer("/mic_status/mic_type");
                 let powered = now.and_then(Value::as_str) == Some("Condenser");
@@ -391,6 +559,9 @@ impl Keeper {
             Action::Create(name) => profiles.create(kind, &name, settings),
             Action::Rename { old, new } => profiles.rename(kind, &old, &new),
             Action::Delete(name) => profiles.delete(kind, &name),
+            Action::Restore(name) => profiles
+                .restore(kind, &name, settings)
+                .map(|()| mixer.become_like(settings::mixer(settings))),
         };
         profiles.write_names(settings);
         let result = result.and_then(|()| profiles.save().map_err(|e| e.to_string()));

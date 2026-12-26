@@ -33,11 +33,11 @@ I'm sharing it so other AJAZZ owners can use it too and, with your help, add sup
 - **Lighting.** Effects, colours and per-key lighting, plus a music rhythm mode.
 - **Key remapping.** Remap keys and the Fn layer on a virtual keyboard drawn under the device photo.
 - **Macros.** Record and edit macros, then assign them to keys or mouse buttons.
-- **Profiles.** Use the device's onboard profiles, each with its own name.
+- **Profiles.** Use the device's onboard profiles, each with its own name. Export a profile to a file and import it on another PC.
 - **Mouse.** Set DPI levels, polling rate, button mapping and sleep time.
 - **Device settings.** Set sleep time and clock sync, and send images to the display on devices that have one.
 - **Tray and autostart.** The app can start with Windows and stay in the notification area. It warns you when a battery runs low.
-- **Updates.** At every start the app looks for a new version and installs it with one click. It also tells you when the manufacturer publishes new firmware for a connected device (where the manufacturer offers a check; currently the AJ179 PRO). It never installs firmware.
+- **Updates.** At every start the app looks for a new version and installs it with one click. It also tells you when the manufacturer publishes new firmware for a connected device (where the manufacturer offers a check; currently the AJ179 PRO and the GoXLR Mini) and whether their drivers work. It never installs firmware. The one driver it installs is TC-Helicon's for the GoXLR Mini, when missing: Windows asks for your permission.
 - **Italian and English** interface.
 
 ## Supported devices
@@ -47,7 +47,7 @@ I'm sharing it so other AJAZZ owners can use it too and, with your help, add sup
 | AJAZZ AK820 Pro (keyboard) | ✅ | ✅ | ✅ |
 | AJAZZ AJ179 PRO (mouse) | ✅ | ✅ (needs more testing) | status only |
 | AJAZZ AK33 RGB (keyboard) | ✅ (keys, lighting, onboard profiles; no macros) | not tested | not tested |
-| TC-Helicon GoXLR Mini (audio mixer) | ✅ (not complete, almost everything still to be tested; needs the TC-Helicon driver) | — | — |
+| TC-Helicon GoXLR Mini (audio mixer) | ✅ (new: mixer, lighting, routing, microphone and profiles, still being tested; the app downloads and installs the TC-Helicon driver when it is missing) | — | — |
 
 Is your AJAZZ device missing? See [CONTRIBUTING.md](CONTRIBUTING.md). Adding a new device is the main way to help.
 
@@ -102,7 +102,8 @@ AJAZZ HUB has no telemetry and no account. Settings are stored on your PC.
 The only network requests are the update checks, which you can turn off in Settings → Updates:
 
 - GitHub (`api.github.com`) is asked for the latest release of this repository, and the setup is downloaded from GitHub when you press Update;
-- the manufacturer's server (`api2.rongyuan.tech`, the one the official mouse app uses) is asked for the latest firmware. The request contains only the model number.
+- the manufacturer's server (`api2.rongyuan.tech`, the one the official mouse app uses) is asked for the latest firmware. The request contains only the model number;
+- with a GoXLR Mini connected, the GoXLR Utility server (`utility.frostycoolslug.com`) is asked for its list of the latest firmware and, when the TC-Helicon driver is missing, for the driver's setup.
 
 As with any internet request, these servers see your IP address.
 
@@ -135,6 +136,6 @@ I prodotti AJAZZ mi sono sempre piaciuti: tastiere e mouse ben costruiti, belli 
 
 **Progetto non ufficiale.** AJAZZ HUB è un progetto indipendente: **non è affiliato, approvato, sponsorizzato o supportato da AJAZZ**. AJAZZ, il logo AJAZZ, i nomi dei prodotti e le fotografie dei prodotti presenti nell'app e nel repository sono **di proprietà dei rispettivi titolari**. Sono usati solo per identificare le periferiche compatibili e non sono coperti dalla licenza del codice.
 
-Dalla versione 1.0.6 l'app comanda anche il mixer **GoXLR Mini** di TC-Helicon. Questa parte non è ancora completa e va testata quasi tutta; serve il driver TC-Helicon installato.
+Dalla versione 1.0.7 l'app comanda anche il mixer **GoXLR Mini** di TC-Helicon: volumi, luci, instradamento, microfono e profili. È una parte nuova, ancora in fase di test. Se il driver TC-Helicon manca, l'app lo scarica e lo installa; Windows chiede il permesso.
 
 Vuoi aggiungere la tua periferica AJAZZ? Leggi [CONTRIBUTING.md](CONTRIBUTING.md).

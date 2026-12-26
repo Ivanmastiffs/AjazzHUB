@@ -166,13 +166,12 @@ impl Page {
     const AK33: [Page; 3] = [Page::Configurator, Page::Lighting, Page::Profiles];
 
     /// The pages of the GoXLR Mini; its configurator is the mixer.
-    const GOXLR: [Page; 6] = [
+    const GOXLR: [Page; 5] = [
         Page::Configurator,
         Page::Microphone,
         Page::Routing,
         Page::Lighting,
         Page::Profiles,
-        Page::DeviceSettings,
     ];
 
     /// The pages of `model`.
@@ -216,7 +215,6 @@ impl Page {
             Page::Routing => goxlr::Page::Routing,
             Page::Lighting => goxlr::Page::Lighting,
             Page::Profiles => goxlr::Page::Profiles,
-            Page::DeviceSettings => goxlr::Page::Settings,
             _ => return None,
         })
     }
@@ -307,6 +305,9 @@ struct HubApp {
     settings_tab: SettingsTab,
     /// When the side and bottom bars started entering (home screen left).
     chrome_since: Option<f64>,
+    /// When the panel of the device page began to come in: with the bars,
+    /// or alone when going from a device straight to another.
+    panel_since: f64,
     /// When the bars last entered: names the selection drop, kept while
     /// they leave so that the drop runs to the item clicked.
     bars_entered: f64,
@@ -473,6 +474,7 @@ impl HubApp {
             flight: None,
             settings_tab: SettingsTab::General,
             chrome_since: None,
+            panel_since: 0.0,
             bars_entered: 0.0,
             leaving: None,
             ghost: None,
@@ -658,44 +660,74 @@ impl HubApp {
         }
     }
 
-    /// Firmware of the connected devices, as far as they report it.
-    fn installed_firmware(&self) -> Vec<crate::updates::Installed> {
-        let mut out = Vec::new();
-        let keyboard = self.devices.snapshot().and_then(|s| {
-            s.recognised()
-                .filter(|d| devices::is_keyboard(d) && devices::connection_present(d))
-                .filter_map(|d| d.telemetry.as_ref()?.firmware)
-                .find(|f| f.component == hub_device::FirmwareComponent::Keyboard)
-        });
-        if let Some(f) = keyboard {
-            out.push(crate::updates::Installed {
-                title: Model::Ak820Pro.name(),
-                version: f.raw,
-                server_id: None,
-            });
+    /// Firmware and driver of the connected devices, as far as they are known.
+    fn installed(&self) -> Vec<crate::updates::Installed> {
+        use crate::updates::{Driver, Installed, Source, Version};
+        let mut out: Vec<Installed> = Vec::new();
+        let connected = self
+            .devices
+            .snapshot()
+            .into_iter()
+            .flat_map(|s| s.recognised().filter(|d| devices::connection_present(d)));
+        for d in connected {
+            let Some(model) = d.recognition.as_ref().and_then(|r| r.model) else {
+                continue;
+            };
+            let mut new = Installed {
+                title: model.name(),
+                firmware: None,
+                source: None,
+                driver: None,
+            };
+            new.firmware = d
+                .telemetry
+                .as_ref()
+                .and_then(|t| t.firmware)
+                .filter(|f| f.component == hub_device::FirmwareComponent::Keyboard)
+                .map(|f| Version::Bcd(f.raw));
+            if model == Model::Aj179Pro
+                && let Some((version, id)) = self.mouse.firmware()
+            {
+                new.firmware = (version != 0).then_some(Version::Bcd(version));
+                new.source = Some(Source::Ajazz(id));
+            }
+            let interfaces = d.device.interfaces.iter();
+            let drivers: Vec<_> = interfaces
+                .filter_map(|i| i.function_driver.as_ref())
+                .collect();
+            let problem = drivers.iter().filter_map(|d| d.problem_code);
+            new.driver = match problem.max() {
+                Some(code) if code != 0 => Some(Driver::Problem(code)),
+                _ if !drivers.is_empty() && drivers.iter().all(|d| d.is_inbox()) => {
+                    Some(Driver::Inbox)
+                }
+                _ => None,
+            };
+            // The same device can be connected in two ways.
+            match out.iter_mut().find(|i| i.title == new.title) {
+                Some(old) => {
+                    old.firmware = old.firmware.or(new.firmware);
+                    old.source = old.source.or(new.source);
+                }
+                None => out.push(new),
+            }
         }
-        if let Some((version, id)) = self.mouse.firmware() {
-            out.push(crate::updates::Installed {
-                title: Model::Aj179Pro.name(),
-                version,
-                server_id: Some(id),
-            });
-        }
+        out.extend(self.goxlr.installed());
         out
     }
 
     fn poll_updates(&mut self, ctx: &egui::Context) {
-        let firmware = self.installed_firmware();
-        let before = self.config.announced_firmware.clone();
+        let installed = self.installed();
+        let before = self.config.announced_versions.clone();
         let event = self.updates.poll(
-            &firmware,
+            &installed,
             self.config.check_updates,
-            &mut self.config.announced_firmware,
+            &mut self.config.announced_versions,
         );
-        if before != self.config.announced_firmware
+        if before != self.config.announced_versions
             && let Err(e) = self.store.save(&self.config)
         {
-            tracing::warn!(error = %e, "announced firmware not saved");
+            tracing::warn!(error = %e, "announced versions not saved");
         }
         match event {
             Some(crate::updates::Event::Info(t)) => self.status = Some(Status::Info(t)),
@@ -945,9 +977,9 @@ impl HubApp {
                         });
                     }),
                     SettingsTab::Updates => {
-                        let firmware = self.installed_firmware();
+                        let installed = self.installed();
                         self.updates
-                            .page(ui, &firmware, &mut self.config.check_updates);
+                            .page(ui, &installed, &mut self.config.check_updates);
                     }
                     SettingsTab::Diagnostics => ui_kit::panel(ui, |ui| {
                         ui_kit::setting_row(ui, tr("Livello di log", "Log level"), tr("Quanti dettagli scrivere nei file di log: alzalo solo per indagare su un problema.", "How much detail to write in the log files: raise it only to look into a problem."), |ui| {
@@ -1291,20 +1323,22 @@ impl eframe::App for HubApp {
         } else if self.chrome_since.is_none() {
             self.chrome_since = Some(now);
             self.bars_entered = now;
+            self.panel_since = now;
         }
-        let slide = match self.chrome_since {
-            Some(since) if theme::animations() => {
-                let t = ((now - since) / CHROME_SLIDE) as f32;
-                if t < 1.0 {
-                    ui.ctx().request_repaint();
-                }
-                ui_kit::ease_out_cubic(t)
+        let come_in = |since: f64| {
+            let t = ((now - since) / CHROME_SLIDE) as f32;
+            if t < 1.0 {
+                ui.ctx().request_repaint();
             }
-            _ => 1.0,
+            ui_kit::ease_out_cubic(t)
         };
-        self.configurator.panel_slide = slide;
-        self.mouse.set_panel_slide(slide);
-        self.ak33.set_panel_slide(slide);
+        let [slide, panel_slide] = match self.chrome_since {
+            Some(since) if theme::animations() => [since, self.panel_since].map(come_in),
+            _ => [1.0; 2],
+        };
+        self.configurator.panel_slide = panel_slide;
+        self.mouse.set_panel_slide(panel_slide);
+        self.ak33.set_panel_slide(panel_slide);
         self.settings_fade = slide;
         let p = palette(ui);
         if !launcher {
@@ -1432,7 +1466,7 @@ impl eframe::App for HubApp {
                 if told {
                     let flying = self.flight.is_some_and(|f| !f.back);
                     configurator::photo_view::set_photo_hidden(&ctx, flying);
-                    configurator::layout::set_panel_out(&ctx, 1.0 - slide);
+                    configurator::layout::set_panel_out(&ctx, 1.0 - panel_slide);
                 }
                 let mut page = |ui: &mut egui::Ui| self.page_ui(ui, now, fade);
                 match blocked {
@@ -1583,6 +1617,7 @@ impl HubApp {
             self.launcher.focus_on(self.devices.snapshot(), other);
             self.focused = other;
             self.page = Page::Configurator;
+            self.panel_since = self.anim_clock;
             if theme::animations() {
                 self.flight = Some(Flight {
                     from: place,
@@ -1616,7 +1651,9 @@ impl HubApp {
             if page == ak33::Page::Configurator {
                 ui.multiply_opacity(fade);
             }
-            self.ak33.page_ui(ui, page, self.devices.snapshot());
+            if let Some(e) = self.ak33.page_ui(ui, page, self.devices.snapshot()) {
+                self.handle_ak33_event(e);
+            }
             return;
         }
         if self.focused == Model::GoxlrMini

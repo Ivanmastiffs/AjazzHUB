@@ -1,10 +1,12 @@
 //! The profiles of the mixer and of the microphone: a click uses one. What
 //! is changed meanwhile stays in the one in use, with nothing to save.
 
-use super::Goxlr;
 use super::keeper::Action;
 use super::pages::halves;
-use super::profiles::Kind;
+use super::profiles::{DEVICE, Kind};
+use super::{Goxlr, factory};
+use crate::share::{self, Picked, Share};
+use crate::theme::palette;
 use crate::ui_kit::{self as kit, Icon};
 use eframe::egui::{self, Key, vec2};
 use hub_i18n::tr;
@@ -15,6 +17,10 @@ pub struct ProfilesPage {
     edit: Option<Edit>,
     /// The profile to delete, once confirmed.
     delete: Option<(Kind, String)>,
+    /// The profile to take back to the original, once confirmed.
+    restore: Option<(Kind, String)>,
+    mixer: Share,
+    mic: Share,
 }
 
 struct Edit {
@@ -28,6 +34,14 @@ struct Edit {
 
 impl ProfilesPage {
     pub fn ui(&mut self, ui: &mut egui::Ui, g: &mut Goxlr) {
+        for file in share::dropped(ui) {
+            let mic = file
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("goxlrMicProfile"))
+                || share::read(&file, DEVICE).is_ok_and(|(_, c)| c.get("mic").is_some());
+            let kind = if mic { Kind::Mic } else { Kind::Mixer };
+            g.profile(kind, Action::Import(file));
+        }
         halves(ui, g, |ui, g, left| {
             let kind = if left { Kind::Mixer } else { Kind::Mic };
             kit::panel(ui, |ui| self.list(ui, g, kind));
@@ -35,15 +49,15 @@ impl ProfilesPage {
         kit::note(
             ui,
             tr(
-                "Clicca un profilo per usarlo. Le modifiche restano nel profilo in uso, senza salvare. Quelli di GoXLR Utility sono copie: gli originali non cambiano.",
-                "Click a profile to use it. Changes stay in the profile in use, with nothing to save. Those of GoXLR Utility are copies: the originals do not change.",
+                "Clicca un profilo per usarlo. Le modifiche restano nel profilo in uso, senza salvare.",
+                "Click a profile to use it. Changes stay in the profile in use, with nothing to save.",
             ),
         );
         self.confirm(ui, g);
     }
 
     fn list(&mut self, ui: &mut egui::Ui, g: &mut Goxlr, kind: Kind) {
-        const BUTTONS: f32 = 84.0;
+        const BUTTONS: f32 = 126.0;
         let (title, detail) = match kind {
             Kind::Mixer => (
                 "Mixer",
@@ -63,7 +77,15 @@ impl ProfilesPage {
         let names = g.profiles.clone();
         let (all, active) = names.of(kind);
         kit::section(ui, title, |ui| {
-            for name in all {
+            let (original, own): (Vec<_>, Vec<_>) =
+                all.iter().partition(|name| factory::has(kind, name));
+            let first_own = own.first().copied();
+            for name in original.iter().copied().chain(own.iter().copied()) {
+                if original.first() == Some(&name) {
+                    group(ui, tr("Predefiniti", "Default"));
+                } else if first_own == Some(name) {
+                    group(ui, tr("I tuoi", "Yours"));
+                }
                 if self.edits(kind, Some(name)) {
                     self.field(ui, g);
                     continue;
@@ -89,6 +111,14 @@ impl ProfilesPage {
                                 phantom: false,
                             },
                         );
+                    }
+                    if factory::has(kind, name) {
+                        let restore = tr("Ripristina l'originale", "Restore the original");
+                        if kit::icon_button(ui, Icon::Undo, restore, true, false).clicked() {
+                            self.restore = Some((kind, name.clone()));
+                        }
+                    } else {
+                        ui.add_space(42.0);
                     }
                     let rename = tr("Rinomina", "Rename");
                     if kit::icon_button(ui, Icon::Pencil, rename, true, false).clicked() {
@@ -116,6 +146,20 @@ impl ProfilesPage {
                 .clicked()
             {
                 self.start(kind, None);
+            }
+            ui.add_space(8.0);
+            let (files, extensions): (_, &[&str]) = match kind {
+                Kind::Mixer => (&mut self.mixer, &["json", "goxlr"]),
+                Kind::Mic => (&mut self.mic, &["json", "goxlrMicProfile"]),
+            };
+            match files.buttons(ui, true, active, extensions) {
+                Some(Picked::Import(file)) => g.profile(kind, Action::Import(file)),
+                Some(Picked::Export(file)) => {
+                    if let Some(name) = active.map(str::to_owned) {
+                        g.profile(kind, Action::Export { name, file });
+                    }
+                }
+                None => {}
             }
         });
     }
@@ -173,6 +217,25 @@ impl ProfilesPage {
     }
 
     fn confirm(&mut self, ui: &mut egui::Ui, g: &mut Goxlr) {
+        if let Some((kind, name)) = &self.restore {
+            let answer = kit::confirm_dialog(
+                ui,
+                "goxlr-restore-profile",
+                tr("Ripristinare il profilo?", "Restore the profile?"),
+                &tr!(
+                    "«{name}» torna com'era in origine e perde le tue modifiche.",
+                    "“{name}” goes back to the original and loses your changes."
+                ),
+                tr("Ripristina", "Restore"),
+            );
+            if let Some(yes) = answer {
+                if yes {
+                    g.profile(*kind, Action::Restore(name.clone()));
+                }
+                self.restore = None;
+            }
+            return;
+        }
         let Some((kind, name)) = &self.delete else {
             return;
         };
@@ -193,4 +256,10 @@ impl ProfilesPage {
             self.delete = None;
         }
     }
+}
+
+fn group(ui: &mut egui::Ui, name: &str) {
+    ui.add_space(4.0);
+    let ink = palette(ui).text_muted;
+    ui.label(egui::RichText::new(name).size(12.0).color(ink));
 }

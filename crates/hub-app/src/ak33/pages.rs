@@ -1,8 +1,10 @@
 //! The AK33 RGB's pages, on the layout of the other devices: the photo in
 //! the middle with the switch under it, one panel on the right.
 
-use super::Ak33;
+use super::link::State;
 use super::preview::Preview;
+use super::share::{self, Import};
+use super::{Ak33, Event};
 use crate::configurator::PREVIEW_HEIGHT;
 use crate::configurator::ak33_rgb::PROFILE;
 use crate::configurator::layout::{self, Part};
@@ -10,6 +12,7 @@ use crate::configurator::photo_view::{self, Mapping, PhotoView};
 use crate::configurator::profile::Element;
 use crate::keymaps::{key_capture, usage_name};
 use crate::lighting::{led_light, light};
+use crate::share::{self as files, Picked, Share};
 use crate::theme::palette;
 use crate::ui_kit as kit;
 use crate::virtual_keyboard;
@@ -100,6 +103,8 @@ pub struct Pages {
     /// The effect to go back to from the per-key colours.
     last_effect: Effect,
     effects: Preview,
+    /// Import and export of the active profile.
+    transfer: Transfer,
 }
 
 impl Default for Pages {
@@ -117,6 +122,7 @@ impl Default for Pages {
             key_edit: None,
             last_effect: Effect::Drift,
             effects: Preview::default(),
+            transfer: Transfer::default(),
         }
     }
 }
@@ -156,7 +162,7 @@ impl Pages {
         page: Page,
         kb: &mut Ak33,
         snapshot: Option<&Snapshot>,
-    ) {
+    ) -> Option<Event> {
         let now = ui.input(|i| i.time);
         if self.seen.is_none_or(|(p, t)| p != page || now - t > 1.0) && !kb.busy() {
             kb.refresh();
@@ -166,8 +172,9 @@ impl Pages {
         match page {
             Page::Configurator => self.configurator(ui, kb, snapshot),
             Page::Lighting => self.lighting(ui, kb, snapshot),
-            Page::Profiles => profiles(ui, kb),
+            Page::Profiles => return profiles(ui, kb, &mut self.transfer),
         }
+        None
     }
 
     /// Sends what was being dragged or picked once it stops changing.
@@ -856,76 +863,161 @@ fn overview(ui: &mut egui::Ui, kb: &Ak33) {
     });
 }
 
+/// Import and export of the active profile.
+#[derive(Default)]
+struct Transfer {
+    share: Share,
+    /// Read from a file, waiting for the user's yes.
+    import: Option<Import>,
+}
+
+impl Transfer {
+    fn ui(&mut self, ui: &mut egui::Ui, kb: &Ak33, state: &State) -> Option<Event> {
+        let active = profile_name(state.profile);
+        let picked = files::section(ui, &mut self.share, !kb.busy(), Some(&active));
+        match picked? {
+            Picked::Import(file) => self.read(&file),
+            Picked::Export(file) => {
+                let (content, left) = share::export(state);
+                Some(match files::write(&file, share::DEVICE, &active, content) {
+                    Ok(()) => Event::Info(
+                        files::exported(&active, &file)
+                            + &files::left_out(left, tr("Tasti", "Keys")),
+                    ),
+                    Err(e) => Event::Error(files::export_failed(e)),
+                })
+            }
+        }
+    }
+
+    fn read(&mut self, file: &std::path::Path) -> Option<Event> {
+        let read = files::read(file, share::DEVICE);
+        match read.and_then(|(name, content)| share::read(name, &content)) {
+            Ok(import) => {
+                self.import = Some(import);
+                None
+            }
+            Err(e) => Some(Event::Error(files::import_failed(e))),
+        }
+    }
+
+    /// The question before the profile on the keyboard is replaced.
+    fn confirm(&mut self, ui: &egui::Ui, kb: &mut Ak33) {
+        let (Some(import), Some(state)) = (&self.import, &kb.state) else {
+            return;
+        };
+        let mut text = tr!(
+            "«{}» prende il posto di «{}»: luci e tasti verranno sostituiti.",
+            "“{}” takes the place of “{}”: lighting and keys will be replaced.",
+            import.name,
+            profile_name(state.profile)
+        );
+        if import.has_colors() {
+            text += tr(
+                " I colori per tasto cambiano in tutti i profili.",
+                " The per-key colours change in every profile.",
+            );
+        }
+        let answer = kit::confirm_dialog(
+            ui,
+            "import-ak33-profile",
+            tr("Importare il profilo?", "Import the profile?"),
+            &text,
+            tr("Importa", "Import"),
+        );
+        if let Some(yes) = answer
+            && let Some(import) = self.import.take()
+            && yes
+        {
+            kb.import(&import);
+        }
+    }
+}
+
 /// "Profili" page: the onboard profiles, laid out like the other devices'.
-fn profiles(ui: &mut egui::Ui, kb: &mut Ak33) {
+fn profiles(ui: &mut egui::Ui, kb: &mut Ak33, transfer: &mut Transfer) -> Option<Event> {
     kit::page_header(ui, tr("Profili", "Profiles"), None);
     let Some(state) = kb.state.clone() else {
-        return;
+        transfer.import = None;
+        return None;
     };
+    let mut event = None;
+    if let Some(file) = files::dropped(ui).first()
+        && !kb.busy()
+    {
+        event = transfer.read(file);
+    }
     let list_width = 280.0_f32.min(ui.available_width() * 0.4);
-    ui.horizontal_top(|ui| {
-        ui.vertical(|ui| {
-            ui.set_width(list_width);
-            kit::panel(ui, |ui| {
-                kit::section(ui, tr("Sulla periferica", "On the device"), |ui| {
-                    let mut clicked = None;
-                    for i in 0..proto::PROFILES {
-                        let n = changed(&state.keys[usize::from(i)], &state.default_keys);
-                        let detail = if n == 0 {
-                            tr("Tasti predefiniti", "Default keys").to_owned()
-                        } else {
-                            tr!("{n} tasti modificati", "{n} keys changed")
-                        };
-                        let active = i == state.profile;
-                        let tag = active.then_some(tr("attivo", "active"));
-                        if kit::list_row(ui, &profile_name(i), &detail, tag, active).clicked() {
-                            clicked = Some(i);
+    kit::page_scroll(ui, |ui| {
+        ui.horizontal_top(|ui| {
+            ui.vertical(|ui| {
+                ui.set_width(list_width);
+                kit::panel(ui, |ui| {
+                    kit::section(ui, tr("Sulla periferica", "On the device"), |ui| {
+                        let mut clicked = None;
+                        for i in 0..proto::PROFILES {
+                            let n = changed(&state.keys[usize::from(i)], &state.default_keys);
+                            let detail = if n == 0 {
+                                tr("Tasti predefiniti", "Default keys").to_owned()
+                            } else {
+                                tr!("{n} tasti modificati", "{n} keys changed")
+                            };
+                            let active = i == state.profile;
+                            let tag = active.then_some(tr("attivo", "active"));
+                            if kit::list_row(ui, &profile_name(i), &detail, tag, active).clicked() {
+                                clicked = Some(i);
+                            }
                         }
-                    }
-                    if let Some(i) = clicked
-                        && !kb.busy()
-                    {
-                        kb.switch_profile(i);
+                        if let Some(i) = clicked
+                            && !kb.busy()
+                        {
+                            kb.switch_profile(i);
+                        }
+                    });
+                    if let Some(e) = transfer.ui(ui, kb, &state) {
+                        event = Some(e);
                     }
                 });
             });
-        });
-        ui.add_space(16.0);
-        ui.vertical(|ui| {
-            ui.set_max_width(640.0);
-            kit::card(ui, |ui| {
-                let p = palette(ui);
-                ui.label(
-                    RichText::new(profile_name(state.profile))
-                        .font(crate::theme::semibold(16.0))
-                        .color(p.text),
-                );
-                ui.add_space(2.0);
-                ui.horizontal(|ui| {
-                    kit::dot(ui, p.success);
+            ui.add_space(16.0);
+            ui.vertical(|ui| {
+                ui.set_max_width(640.0);
+                kit::card(ui, |ui| {
+                    let p = palette(ui);
                     ui.label(
-                        RichText::new(tr("Attivo sulla periferica", "Active on the device"))
-                            .small()
-                            .color(p.text_secondary),
+                        RichText::new(profile_name(state.profile))
+                            .font(crate::theme::semibold(16.0))
+                            .color(p.text),
+                    );
+                    ui.add_space(2.0);
+                    ui.horizontal(|ui| {
+                        kit::dot(ui, p.success);
+                        ui.label(
+                            RichText::new(tr("Attivo sulla periferica", "Active on the device"))
+                                .small()
+                                .color(p.text_secondary),
+                        );
+                    });
+                    kit::divider(ui);
+                    kit::section_title(ui, tr("Contenuto", "Contents"));
+                    let c = state.config();
+                    if let Some(e) = c.effect() {
+                        kit::row(ui, tr("Luci", "Lighting"), e.name());
+                    }
+                    kit::row(
+                        ui,
+                        tr("Luminosità", "Brightness"),
+                        c.brightness().to_string(),
+                    );
+                    kit::row(
+                        ui,
+                        tr("Tasti modificati", "Changed keys"),
+                        changed(state.keymap(), &state.default_keys).to_string(),
                     );
                 });
-                kit::divider(ui);
-                kit::section_title(ui, tr("Contenuto", "Contents"));
-                let c = state.config();
-                if let Some(e) = c.effect() {
-                    kit::row(ui, tr("Luci", "Lighting"), e.name());
-                }
-                kit::row(
-                    ui,
-                    tr("Luminosità", "Brightness"),
-                    c.brightness().to_string(),
-                );
-                kit::row(
-                    ui,
-                    tr("Tasti modificati", "Changed keys"),
-                    changed(state.keymap(), &state.default_keys).to_string(),
-                );
             });
-        });
+        })
     });
+    transfer.confirm(ui, kb);
+    event
 }

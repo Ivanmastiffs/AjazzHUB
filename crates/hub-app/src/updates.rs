@@ -1,22 +1,26 @@
 //! Updates: a new version of AJAZZ HUB (the repository's latest GitHub
-//! release) and new firmware of the connected devices.
+//! release) and new firmware of the connected devices. Their drivers are
+//! looked at too: missing, or with a problem in Device Manager.
 //!
-//! Both are looked for at every start and from the settings page. Requests
+//! All is looked for at every start and from the settings page. Requests
 //! carry nothing about the user: GitHub is asked for the latest release, the
-//! manufacturer's server for the latest firmware of a model number.
+//! manufacturer's server for the latest firmware of a model number, GoXLR
+//! Utility's for that of the GoXLR (TC-Helicon's own is no longer there).
 //!
 //! The app updates itself: the release's setup is downloaded, checked
 //! against the SHA-256 GitHub publishes for it, and started with `--update`
 //! (see `setup/install.rs`) while the app closes. Firmware is only reported:
-//! AJAZZ HUB never flashes a device.
+//! AJAZZ HUB never flashes a device. The GoXLR's driver is the only one
+//! installed, when missing: see `goxlr/driver_setup.rs`.
 
+use crate::goxlr::driver_setup::{DriverSetup, Outcome};
 use crate::http;
 use crate::ui_kit;
 use eframe::egui;
 use hub_core::VERSION;
 use hub_i18n::tr;
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -30,6 +34,13 @@ const RELEASES_PAGE: &str = "https://github.com/Ivanmastiffs/AjazzHUB/releases/l
 /// read in AJAZZ Driver (R) 3.2.20). The keyboard's original app has an
 /// empty update address: nothing to ask for it.
 const FIRMWARE: &str = "https://api2.rongyuan.tech:3816/api/v2/get_fw_version";
+
+/// Copy of TC-Helicon's list of firmware that GoXLR Utility 1.2.4 reads.
+const GOXLR_FIRMWARE: &str =
+    "https://utility.frostycoolslug.com/update-site/stable/UpdateManifest_v3.xml";
+
+/// Key, among what was announced, of the driver tried on its own.
+const DRIVER_TRIED: &str = "goxlr-driver";
 
 /// Started by the setup after an update, or after one that failed.
 const ARG_UPDATED: &str = "--updated";
@@ -69,7 +80,7 @@ enum Published {
     Checking,
     /// The server has no firmware for this model.
     Nothing,
-    Version(u16),
+    Version(Version),
     Failed,
 }
 
@@ -77,17 +88,53 @@ enum Message {
     Release(Result<Option<Release>, String>),
     Progress(f32),
     Ready(Result<PathBuf, String>),
-    Firmware(u32, Published),
+    Firmware(Source, Published),
 }
 
-/// A connected device's firmware.
+/// Versions of the same source compare by age.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Version {
+    /// `0x0301` is 3.01.
+    Bcd(u16),
+    Parts([u32; 4]),
+}
+
+impl std::fmt::Display for Version {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        match self {
+            Self::Bcd(v) => write!(f, "{:X}.{:02X}", v >> 8, v & 0xFF),
+            Self::Parts([a, b, c, d]) => write!(f, "{a}.{b}.{c}.{d}"),
+        }
+    }
+}
+
+/// Who publishes a model's firmware.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Source {
+    /// The model's number on the AJAZZ server.
+    Ajazz(u32),
+    GoxlrMini,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Driver {
+    /// One that comes with Windows, working.
+    Inbox,
+    /// The manufacturer's, working.
+    Version(String),
+    /// Device Manager's code.
+    Problem(u32),
+    Missing,
+}
+
+/// What is installed for a connected device.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Installed {
     pub title: &'static str,
-    /// BCD-like: `0x0301` is 3.01.
-    pub version: u16,
-    /// The model's number on the manufacturer's server, if it has one.
-    pub server_id: Option<u32>,
+    /// `None` while the device does not tell it.
+    pub firmware: Option<Version>,
+    pub source: Option<Source>,
+    pub driver: Option<Driver>,
 }
 
 pub enum Event {
@@ -104,7 +151,13 @@ pub struct Updates {
     tx: Sender<Message>,
     rx: Receiver<Message>,
     app: App,
-    published: BTreeMap<u32, Published>,
+    published: BTreeMap<Source, Published>,
+    /// Models found to have no published firmware, also while asking again.
+    without: BTreeSet<Source>,
+    /// Devices whose driver problem was already told.
+    told: Vec<&'static str>,
+    setup: DriverSetup,
+    setup_dir: PathBuf,
     /// "Later" pressed: no card until the next start.
     dismissed: bool,
     greeting: Option<Event>,
@@ -139,6 +192,10 @@ impl Updates {
             rx,
             app: App::Unknown,
             published: BTreeMap::new(),
+            without: BTreeSet::new(),
+            told: Vec::new(),
+            setup: DriverSetup::default(),
+            setup_dir: data_dir.join("goxlr-driver"),
             dismissed: false,
             greeting,
         };
@@ -195,7 +252,7 @@ impl Updates {
         });
     }
 
-    fn check_firmware(&mut self, id: u32, automatic: bool) {
+    fn check_firmware(&mut self, id: Source, automatic: bool) {
         if self.published.get(&id) == Some(&Published::Checking) {
             return;
         }
@@ -203,10 +260,10 @@ impl Updates {
         let (tx, ctx) = (self.tx.clone(), self.ctx.clone());
         std::thread::spawn(move || {
             let found = attempts(automatic, || published_firmware(id)).unwrap_or_else(|e| {
-                tracing::warn!(error = %e, id, "firmware check");
+                tracing::warn!(error = %e, ?id, "firmware check");
                 Published::Failed
             });
-            tracing::info!(id, ?found, "firmware check");
+            tracing::info!(?id, ?found, "firmware check");
             let _ = tx.send(Message::Firmware(id, found));
             ctx.request_repaint();
         });
@@ -216,7 +273,7 @@ impl Updates {
     fn check_all(&mut self, devices: &[Installed]) {
         self.dismissed = false;
         self.check_app(false);
-        for id in devices.iter().filter_map(|d| d.server_id) {
+        for id in devices.iter().filter_map(|d| d.source) {
             self.check_firmware(id, false);
         }
     }
@@ -249,10 +306,10 @@ impl Updates {
         &mut self,
         devices: &[Installed],
         automatic: bool,
-        notified: &mut BTreeMap<String, u16>,
+        notified: &mut BTreeMap<String, String>,
     ) -> Option<Event> {
         if automatic {
-            for id in devices.iter().filter_map(|d| d.server_id) {
+            for id in devices.iter().filter_map(|d| d.source) {
                 if !self.published.contains_key(&id) {
                     self.check_firmware(id, true);
                 }
@@ -297,27 +354,61 @@ impl Updates {
                     }
                 }
                 Message::Firmware(id, found) => {
+                    match found {
+                        Published::Nothing => _ = self.without.insert(id),
+                        Published::Version(_) => _ = self.without.remove(&id),
+                        _ => {}
+                    }
                     self.published.insert(id, found);
                 }
             }
         }
         if automatic {
             for d in devices {
+                match d.driver {
+                    // On its own once: who refuses is not asked at every
+                    // start, and has the button.
+                    Some(Driver::Missing) if !notified.contains_key(DRIVER_TRIED) => {
+                        notified.insert(DRIVER_TRIED.into(), "1".into());
+                        self.told.push(d.title);
+                        notify(
+                            &self.icon,
+                            d.title,
+                            tr(
+                                "Installo il driver del produttore: Windows chiederà il permesso.",
+                                "Installing the manufacturer's driver: Windows will ask for permission.",
+                            ),
+                        );
+                        self.setup.start(&self.ctx, self.setup_dir.clone());
+                    }
+                    Some(Driver::Version(_)) => _ = notified.remove(DRIVER_TRIED),
+                    _ => {}
+                }
                 if let Some(new) = self.newer(d)
-                    && notified.get(d.title) != Some(&new)
+                    && notified.get(d.title) != Some(&new.to_string())
                 {
-                    notified.insert(d.title.to_owned(), new);
+                    notified.insert(d.title.to_owned(), new.to_string());
                     notify(&self.icon, d.title, &firmware_text(new));
                 }
+                if let Some(driver @ (Driver::Problem(_) | Driver::Missing)) = &d.driver
+                    && !self.told.contains(&d.title)
+                {
+                    self.told.push(d.title);
+                    notify(&self.icon, d.title, &driver_text(driver));
+                }
             }
+        }
+        if let Some(outcome) = self.setup.poll() {
+            return Some(setup_event(outcome));
         }
         self.greeting.take()
     }
 
     /// The published firmware, when newer than the device's.
-    fn newer(&self, device: &Installed) -> Option<u16> {
-        match self.published.get(&device.server_id?)? {
-            Published::Version(v) if device.version != 0 && *v > device.version => Some(*v),
+    fn newer(&self, device: &Installed) -> Option<Version> {
+        let installed = device.firmware?;
+        match self.published.get(&device.source?)? {
+            Published::Version(v) if *v > installed => Some(*v),
             _ => None,
         }
     }
@@ -330,8 +421,8 @@ impl Updates {
                     ui,
                     tr("Controllo automatico", "Automatic check"),
                     tr(
-                        "A ogni avvio cerca nuove versioni di AJAZZ HUB e nuovi firmware delle periferiche collegate.",
-                        "At every start, looks for new versions of AJAZZ HUB and new firmware of the connected devices.",
+                        "A ogni avvio cerca nuove versioni di AJAZZ HUB e controlla firmware e driver delle periferiche collegate.",
+                        "At every start, looks for new versions of AJAZZ HUB and checks firmware and drivers of the connected devices.",
                     ),
                     |ui| {
                         ui_kit::toggle(ui, automatic);
@@ -340,7 +431,7 @@ impl Updates {
                 let checking = self.app == App::Checking
                     || devices
                         .iter()
-                        .filter_map(|d| d.server_id)
+                        .filter_map(|d| d.source)
                         .any(|id| self.published.get(&id) == Some(&Published::Checking));
                 let busy = checking || matches!(self.app, App::Downloading(..) | App::Restarting);
                 ui_kit::setting_row(
@@ -383,20 +474,21 @@ impl Updates {
                     }
                 }
             });
-            if !devices.is_empty() {
-                ui_kit::section(
-                    ui,
-                    tr("Firmware delle periferiche", "Device firmware"),
-                    |ui| {
-                        for d in devices {
-                            ui_kit::row(
-                                ui,
-                                d.title,
-                                format!("{} · {}", version_text(d.version), self.device_text(d)),
-                            );
-                        }
-                    },
-                );
+            for d in devices {
+                let firmware = self.firmware_state(d);
+                if firmware.is_none() && d.driver.is_none() {
+                    continue;
+                }
+                ui_kit::section(ui, d.title, |ui| {
+                    if let Some(firmware) = firmware {
+                        ui_kit::row(ui, "Firmware", firmware);
+                    }
+                    if d.driver == Some(Driver::Missing) {
+                        self.missing_driver(ui);
+                    } else if let Some(driver) = &d.driver {
+                        ui_kit::row(ui, "Driver", driver_text(driver));
+                    }
+                });
             }
         });
         if devices.iter().any(|d| self.newer(d).is_some()) {
@@ -410,23 +502,43 @@ impl Updates {
         }
     }
 
-    fn device_text(&self, device: &Installed) -> String {
-        let Some(id) = device.server_id else {
-            return tr(
-                "controllo non disponibile per questo modello",
-                "check not available for this model",
-            )
-            .into();
-        };
+    fn missing_driver(&mut self, ui: &mut egui::Ui) {
+        if let Some(doing) = self.setup.doing() {
+            ui_kit::row(ui, "Driver", doing);
+            return;
+        }
+        ui_kit::setting_row(ui, "Driver", &driver_text(&Driver::Missing), |ui| {
+            let button = ui_kit::primary_button(ui, tr("Installa", "Install"));
+            if ui
+                .add(button)
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .clicked()
+            {
+                self.setup.start(&self.ctx, self.setup_dir.clone());
+            }
+        });
+    }
+
+    /// `None` for a model without firmware to look for: nothing to show.
+    fn firmware_state(&self, device: &Installed) -> Option<String> {
+        let id = device.source.filter(|id| !self.without.contains(id))?;
+        let state = self.device_text(device, id);
+        Some(match device.firmware {
+            Some(version) => format!("{version} · {state}"),
+            None => state,
+        })
+    }
+
+    fn device_text(&self, device: &Installed, id: Source) -> String {
         if let Some(new) = self.newer(device) {
-            return tr!("{} disponibile", "{} available", version_text(new));
+            return tr!("{} disponibile", "{} available", new);
+        }
+        if device.firmware.is_none() {
+            return "—".into();
         }
         match self.published.get(&id) {
-            None => "—".into(),
+            None | Some(Published::Nothing) => "—".into(),
             Some(Published::Checking) => tr("controllo…", "checking…").into(),
-            Some(Published::Nothing) => {
-                tr("nessun aggiornamento pubblicato", "no update published").into()
-            }
             Some(Published::Version(_)) => tr("aggiornato", "up to date").into(),
             Some(Published::Failed) => tr("controllo non riuscito", "could not check").into(),
         }
@@ -497,16 +609,54 @@ fn app_text(app: &App) -> String {
     }
 }
 
-/// `0x0301` as "3.01".
-fn version_text(v: u16) -> String {
-    format!("{:X}.{:02X}", v >> 8, v & 0xFF)
+fn setup_event(outcome: Outcome) -> Event {
+    match outcome {
+        Outcome::Installed => Event::Info(
+            tr(
+                "Driver del GoXLR installato. Se il mixer non compare, scollegalo e ricollegalo.",
+                "GoXLR driver installed. If the mixer does not appear, unplug it and plug it in again.",
+            )
+            .into(),
+        ),
+        Outcome::Cancelled => Event::Error(
+            tr(
+                "Driver del GoXLR non installato. Puoi riprovare da Impostazioni → Aggiornamenti.",
+                "GoXLR driver not installed. You can try again from Settings → Updates.",
+            )
+            .into(),
+        ),
+        Outcome::Failed(e) => Event::Error(tr!(
+            "Driver del GoXLR non installato: {e}",
+            "GoXLR driver not installed: {e}"
+        )),
+    }
 }
 
-fn firmware_text(new: u16) -> String {
+fn driver_text(driver: &Driver) -> String {
+    match driver {
+        Driver::Inbox => tr(
+            "incluso in Windows, funzionante",
+            "part of Windows, working",
+        )
+        .into(),
+        Driver::Version(v) => tr!("{v} · funzionante", "{v} · working"),
+        Driver::Problem(code) => tr!(
+            "Il driver ha un problema (codice {code} in Gestione dispositivi).",
+            "The driver has a problem (code {code} in Device Manager)."
+        ),
+        Driver::Missing => tr(
+            "Il driver del produttore non è installato.",
+            "The manufacturer's driver is not installed.",
+        )
+        .into(),
+    }
+}
+
+fn firmware_text(new: Version) -> String {
     tr!(
         "Nuovo firmware {} disponibile. Si installa con il software ufficiale.",
         "New firmware {} available. Install it with the official software.",
-        version_text(new)
+        new
     )
 }
 
@@ -614,7 +764,7 @@ fn download(
     Ok(path)
 }
 
-fn sha256(data: &[u8]) -> Result<String, String> {
+pub(crate) fn sha256(data: &[u8]) -> Result<String, String> {
     use windows_sys::Win32::Security::Cryptography::{BCRYPT_SHA256_ALG_HANDLE, BCryptHash};
     let mut hash = [0u8; 32];
     let len = u32::try_from(data.len()).map_err(|e| e.to_string())?;
@@ -655,9 +805,34 @@ fn start_setup(setup: &Path) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-fn published_firmware(id: u32) -> Result<Published, String> {
+fn published_firmware(source: Source) -> Result<Published, String> {
+    let id = match source {
+        Source::Ajazz(id) => id,
+        Source::GoxlrMini => {
+            let r = http::get(GOXLR_FIRMWARE, JSON_LIMIT, |_| {})?;
+            if r.status != 200 {
+                return Err(format!("HTTP {}", r.status));
+            }
+            return parse_goxlr(&r.body);
+        }
+    };
     let r = http::post_json(FIRMWARE, &format!("{{\"dev_id\":{id}}}"), JSON_LIMIT)?;
     parse_firmware(r.status, &r.body)
+}
+
+/// The attribute `miniVersion="1.2.1.49"` of the list.
+fn parse_goxlr(body: &[u8]) -> Result<Published, String> {
+    let text = String::from_utf8_lossy(body);
+    let mut parts = text
+        .split_once("miniVersion=\"")
+        .and_then(|(_, rest)| rest.split_once('"'))
+        .ok_or("list without the Mini's version")?
+        .0
+        .split('.')
+        .map(|p| p.parse().ok());
+    let mut next = || parts.next().flatten().ok_or("not a version");
+    let version = [next()?, next()?, next()?, next()?];
+    Ok(Published::Version(Version::Parts(version)))
 }
 
 /// `{"code":0,"data":{"version_str":"v108_oledv104",…}}`, or an error 500
@@ -677,7 +852,7 @@ fn parse_firmware(status: u32, body: &[u8]) -> Result<Published, String> {
     json["data"]["version_str"]
         .as_str()
         .and_then(main_version)
-        .map(Published::Version)
+        .map(|v| Published::Version(Version::Bcd(v)))
         .ok_or_else(|| "firmware without a version".into())
 }
 
@@ -744,7 +919,10 @@ mod tests {
     #[test]
     fn firmware_answers() {
         let ok = br#"{"code":0,"data":{"version_str":"v108_oledv104"}}"#;
-        assert_eq!(parse_firmware(200, ok), Ok(Published::Version(0x0108)));
+        assert_eq!(
+            parse_firmware(200, ok),
+            Ok(Published::Version(Version::Bcd(0x0108)))
+        );
         assert_eq!(
             parse_firmware(500, b"Record not found"),
             Ok(Published::Nothing)
@@ -755,13 +933,59 @@ mod tests {
         assert_eq!(main_version("v"), None);
     }
 
+    #[test]
+    fn firmware_is_shown_only_when_there_is_one_to_look_for() {
+        let ctx = egui::Context::default();
+        let mut updates = Updates::new(&ctx, &std::env::temp_dir().join("hub-no-updates"), false);
+        let id = Source::Ajazz(1);
+        let mut device = Installed {
+            title: "Test",
+            firmware: Some(Version::Bcd(0x0114)),
+            source: None,
+            driver: None,
+        };
+        assert_eq!(updates.firmware_state(&device), None);
+        device.source = Some(id);
+        let mut answer = |found| {
+            updates.tx.send(Message::Firmware(id, found)).unwrap();
+            updates.poll(&[], false, &mut BTreeMap::new());
+            updates.firmware_state(&device)
+        };
+        assert!(answer(Published::Failed).is_some());
+        assert_eq!(answer(Published::Nothing), None);
+        assert_eq!(answer(Published::Checking), None, "asked again");
+        let version = Published::Version(Version::Bcd(0x0114));
+        assert!(answer(version).unwrap().starts_with("1.14"));
+    }
+
+    #[test]
+    fn goxlr_list() {
+        let list = br#"<UpdateManifest version="1.4.3.110" miniVersion="1.2.1.49" />"#;
+        let Ok(Published::Version(v)) = parse_goxlr(list) else {
+            panic!("no version");
+        };
+        assert_eq!(v.to_string(), "1.2.1.49");
+        assert!(v < Version::Parts([1, 3, 1, 50]) && v > Version::Parts([1, 1, 8, 90]));
+        assert!(parse_goxlr(b"<html>").is_err());
+        assert!(parse_goxlr(br#"miniVersion="1.2""#).is_err());
+        assert_eq!(Version::Bcd(0x0301).to_string(), "3.01");
+    }
+
     /// Asks the real servers: `cargo test -p hub-app -- --ignored online`.
     #[test]
     #[ignore]
     fn online_checks_and_download() {
-        assert_eq!(published_firmware(1379), Ok(Published::Version(0x0108)));
+        let version = Version::Bcd(0x0108);
+        assert_eq!(
+            published_firmware(Source::Ajazz(1379)),
+            Ok(Published::Version(version))
+        );
         assert!(matches!(
-            published_firmware(1851),
+            published_firmware(Source::GoxlrMini),
+            Ok(Published::Version(_))
+        ));
+        assert!(matches!(
+            published_firmware(Source::Ajazz(1851)),
             Ok(Published::Nothing | Published::Version(_))
         ));
         let r = http::get(LATEST_RELEASE, JSON_LIMIT, |_| {}).unwrap();

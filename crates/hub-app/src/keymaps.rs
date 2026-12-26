@@ -135,11 +135,6 @@ impl KeymapEditor {
         &self.applied
     }
 
-    /// Something not yet applied in the layers or the macro library.
-    pub fn anything_pending(&self) -> bool {
-        self.layers_pending() || self.macros_pending()
-    }
-
     /// Records keymap and macro writes made by someone else (a profile being
     /// applied) and starts editing from the result: unapplied edits are dropped.
     pub fn adopt(&mut self, operations: Vec<Operation>) -> Result<(), String> {
@@ -220,11 +215,6 @@ impl KeymapEditor {
             }
         }
         self.start_job(snapshot, ops)
-    }
-
-    /// Key layers with changes not yet applied, other than the current one.
-    pub fn layers_pending(&self) -> bool {
-        self.base != self.applied.base || self.fn_layer != self.applied.fn_layer
     }
 
     fn record_applied(&mut self, operation: Operation) {

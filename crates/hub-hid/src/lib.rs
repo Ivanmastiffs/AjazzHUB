@@ -138,6 +138,20 @@ pub struct PairedBleDevice {
     pub info: BleDeviceInfo,
 }
 
+/// Driver of the connected USB device with these ids, if there is one. The
+/// device itself is not reached.
+pub fn usb_driver(vendor: u16, product: u16) -> Option<DriverInfo> {
+    #[cfg(windows)]
+    {
+        pnp::usb_driver(vendor, product)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (vendor, product);
+        None
+    }
+}
+
 /// Paired Bluetooth LE HID devices, read from the device nodes Windows keeps
 /// even while the device is off. No radio traffic is involved.
 pub fn paired_ble_hid_devices() -> Vec<PairedBleDevice> {

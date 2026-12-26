@@ -10,6 +10,7 @@ use crate::mic::Mic;
 use crate::protocol::{
     Button, Channel, Command, Controls, Effect, Firmware, Light, MicSetting, Output, Write,
 };
+use crate::show::{Eye, Phase};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
@@ -121,6 +122,9 @@ pub struct Mixer {
     /// Loudness of the bleep in decibels, -36 to 0.
     pub bleep: i8,
     pub lights: Lights,
+    /// Where their effect is, played from here; `None` leaves it to the
+    /// board.
+    pub playing: Option<Phase>,
     /// Silencing the voice chat also silences the microphone in it.
     pub chat_mute_cuts_mic: bool,
     pub long_press: Duration,
@@ -149,6 +153,7 @@ impl Mixer {
             mic: Mic::default(),
             bleep: -20,
             lights: Lights::default(),
+            playing: None,
             chat_mute_cuts_mic: true,
             long_press: Duration::from_millis(500),
             firmware: Firmware::default(),
@@ -169,6 +174,7 @@ impl Mixer {
     pub fn become_like(&mut self, new: Mixer) {
         let old = std::mem::replace(self, new);
         self.firmware = old.firmware;
+        self.playing = old.playing;
         self.presses = old.presses;
         self.positions = old.positions;
         self.sent = old.sent;
@@ -349,7 +355,13 @@ impl Mixer {
         to
     }
 
+    fn lights_now(&self) -> Lights {
+        self.playing
+            .map_or(self.lights, |phase| self.lights.shown(&phase, Eye::Board))
+    }
+
     fn button_lights(&self) -> [u8; 24] {
+        let chosen = self.lights_now().buttons;
         // The other places are buttons of the full-size GoXLR.
         let mut lights = [Light::DimmedColour1 as u8; 24];
         for (i, button) in Button::ALL.into_iter().enumerate() {
@@ -360,7 +372,7 @@ impl Mixer {
                 _ => self.faders[i].mute.state,
             };
             lights[button as usize] = match mute {
-                MuteState::Off => self.lights.buttons[i].off,
+                MuteState::Off => chosen[i].off,
                 MuteState::Target => Light::Colour1,
                 MuteState::All => Light::Flashing,
             } as u8;
@@ -402,7 +414,7 @@ impl Mixer {
             all.extend(Write::one_mix(self.firmware.has_stream2()));
         }
         let dark = self.faders.map(|f| f.mute.everywhere());
-        all.extend(self.lights.writes(dark, self.firmware));
+        all.extend(self.lights_now().writes(dark, self.firmware));
         all.push(Write::new(Command::ButtonLights, self.button_lights()));
         all
     }
@@ -412,7 +424,7 @@ impl Mixer {
     pub fn pending(&self) -> Vec<Write> {
         let mut writes = self.wanted();
         let has = |w: &Write| self.sent.get(&w.command) == Some(&w.body);
-        let recolour = self.lights.colours_follow_animation()
+        let recolour = self.lights_now().colours_follow_animation()
             && writes
                 .iter()
                 .any(|w| w.command == Command::Animation && !has(w));
@@ -568,6 +580,28 @@ mod tests {
         assert_eq!(desk.mixer.mic_mute().state, MuteState::Target);
         desk.hands(&[], 0);
         assert_eq!(desk.mixer.mic_mute().state, MuteState::Off);
+    }
+
+    /// Played from here the board only gets colours; left to it, the effect.
+    #[test]
+    fn an_effect_is_played_with_colours() {
+        use crate::lights::AnimationMode;
+
+        let mut desk = Desk::new();
+        desk.mixer.firmware = Firmware([1, 2, 1, 49]);
+        desk.mixer.playing = Some(Phase::default());
+        desk.flush();
+        desk.mixer.lights.animation.mode = AnimationMode::RainbowBright;
+        let first = commands(&desk.flush());
+        assert!(first.contains(&Command::Colours) && !first.contains(&Command::Animation));
+        desk.mixer.playing = Some(Phase {
+            hue: 0.1,
+            ..Phase::default()
+        });
+        assert_eq!(commands(&desk.flush()), [Command::Colours]);
+        assert!(desk.flush().is_empty());
+        desk.mixer.playing = None;
+        assert!(commands(&desk.flush()).contains(&Command::Animation));
     }
 
     #[test]

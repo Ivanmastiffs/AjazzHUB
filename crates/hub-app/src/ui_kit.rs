@@ -615,6 +615,15 @@ pub fn primary_button(ui: &egui::Ui, text: &str) -> egui::Button<'static> {
     .stroke(Stroke::NONE)
 }
 
+/// The content of a page that a small window cannot show whole.
+pub fn page_scroll<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    egui::ScrollArea::vertical()
+        .id_salt("page")
+        .auto_shrink([false, false])
+        .show(ui, add)
+        .inner
+}
+
 /// Confirmation popup over a dimmed window, in the card style: title, one
 /// line, "Annulla" and a red action button. `Some(true)` when confirmed,
 /// `Some(false)` when cancelled (button, Esc or a click outside), `None`
@@ -670,7 +679,7 @@ pub fn confirm_dialog(
     answer
 }
 
-/// The main action of a panel (Applica, Avvia…), on its right: compact,
+/// The main action of a panel (Avvia, Invia…), on its right: compact,
 /// sized to its text with a minimum width, never stretched.
 pub fn primary_action(ui: &mut egui::Ui, enabled: bool, text: &str) -> Response {
     action_bar(ui, None, (text, enabled)).1

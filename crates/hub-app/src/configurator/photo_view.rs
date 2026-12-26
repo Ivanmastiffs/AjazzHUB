@@ -216,6 +216,7 @@ pub(crate) fn cutout(
     let (y0, y1) = span(&rows)?;
 
     if let Some(radius) = body_radius {
+        extend_body(full, [x0, y0, x1, y1]);
         // Pixel edges of the body: from the left side of the first column
         // to the right side of the last one.
         let (left, right) = (x0 as f32, x1 as f32 + 1.0);
@@ -243,6 +244,56 @@ pub(crate) fn cutout(
         imageops::crop_imm(full, x0, y0, x1 - x0 + 1, y1 - y0 + 1).to_image(),
         [x0, y0],
     ))
+}
+
+/// Gives the product's own colour to the strip along the sides of `body`
+/// where the photo still shows the background: no photo is perfectly
+/// straight, and that white would stay on the outline and on the sides
+/// drawn from it.
+fn extend_body(img: &mut RgbaImage, body: [u32; 4]) {
+    /// Width of the strip looked at, and how far from the background a
+    /// pixel has to be to have the product's plain colour.
+    const STRIP: u32 = 14;
+    const CLEAR: u32 = 3;
+
+    let [x0, y0, x1, y1] = body;
+    if x1 - x0 < 4 * STRIP || y1 - y0 < 4 * STRIP {
+        return;
+    }
+    let source = img.clone();
+    let plain = |x: u32, y: u32| {
+        (y - CLEAR..=y + CLEAR).all(|y| {
+            (x - CLEAR..=x + CLEAR)
+                .all(|x| source.get_pixel_checked(x, y).is_some_and(|p| p[3] == 255))
+        })
+    };
+    // One step towards the inside, straight or, near a corner, diagonal.
+    let inwards = |v: u32, from: u32, to: u32| {
+        if v < from + STRIP {
+            v + 1
+        } else if v > to - STRIP {
+            v - 1
+        } else {
+            v
+        }
+    };
+    for y in y0..=y1 {
+        for x in x0..=x1 {
+            let inside =
+                (x0 + STRIP..=x1 - STRIP).contains(&x) && (y0 + STRIP..=y1 - STRIP).contains(&y);
+            if inside {
+                continue;
+            }
+            let (mut fx, mut fy) = (x, y);
+            for _ in 0..STRIP {
+                if fx >= CLEAR && fy >= CLEAR && plain(fx, fy) {
+                    img.put_pixel(x, y, *source.get_pixel(fx, fy));
+                    break;
+                }
+                (fx, fy) = (inwards(fx, x0, x1), inwards(fy, y0, y1));
+            }
+        }
+    }
 }
 
 /// Makes the plain white background around the product transparent.
@@ -1068,6 +1119,20 @@ mod tests {
         );
         assert_eq!(img.get_pixel(5, 10)[3], 255, "the frame is opaque");
         assert_eq!(img.get_pixel(10, 10)[3], 255, "enclosed white stays opaque");
+    }
+
+    /// A body that is not quite straight leaves no background on its outline.
+    #[test]
+    fn a_crooked_body_has_no_white_along_its_sides() {
+        let dark = Rgba([20, 20, 20, 255]);
+        let mut img = RgbaImage::from_pixel(300, 200, Rgba([255; 4]));
+        for x in 40..260 {
+            for y in 50..150 + x / 60 {
+                img.put_pixel(x, y, dark);
+            }
+        }
+        let (cut, _) = cutout(&mut img, Some(5.0)).unwrap();
+        assert!(cut.pixels().all(|p| p[3] == 0 || p[0] < 60));
     }
 
     #[test]

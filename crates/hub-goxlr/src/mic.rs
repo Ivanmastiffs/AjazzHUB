@@ -186,7 +186,7 @@ impl Mic {
 }
 
 /// Decibels from percent, in the uneven steps of the board.
-fn attenuation(percent: u8) -> i8 {
+pub fn attenuation(percent: u8) -> i8 {
     match percent.min(100) {
         100 => -61,
         // 0 to 23.

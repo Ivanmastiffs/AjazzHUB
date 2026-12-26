@@ -3,7 +3,8 @@
 //!
 //! - `link`  — the worker thread, the only code that talks to the keyboard;
 //! - `pages` — the three pages;
-//! - `preview` — the effects' movement on the photo.
+//! - `preview` — the effects' movement on the photo;
+//! - `share` — a profile as a file.
 //!
 //! Everything lives on the keyboard and is read from it: nothing is saved
 //! here. Macros are not offered; a key that plays one written with the
@@ -12,11 +13,12 @@
 mod link;
 mod pages;
 mod preview;
+mod share;
 
 use eframe::egui;
 use hub_device::Snapshot;
 use hub_i18n::tr;
-use hub_protocol::ak33::{Action, Colors, Config, Key};
+use hub_protocol::ak33::{Action, Colors, Config, Key, KeyMap};
 use link::{Command, Reply, State, Worker};
 use std::time::{Duration, Instant};
 
@@ -176,14 +178,20 @@ impl Ak33 {
     }
 
     fn set_key(&mut self, key: &Key, action: Action) {
-        if let Some(s) = &mut self.state {
-            let p = s.profile;
+        if let Some(s) = &self.state {
             let mut map = s.keymap().clone();
             map.set(key, &s.default_keys, action);
-            if map != *s.keymap() {
-                s.keys[usize::from(p)] = map.clone();
-                self.send(Command::Keys(p, map));
-            }
+            self.set_keymap(map);
+        }
+    }
+
+    fn set_keymap(&mut self, map: KeyMap) {
+        if let Some(s) = &mut self.state
+            && map != *s.keymap()
+        {
+            let p = s.profile;
+            s.keys[usize::from(p)] = map.clone();
+            self.send(Command::Keys(p, map));
         }
     }
 
@@ -199,10 +207,16 @@ impl Ak33 {
 
     // ---------------------------------------------------------------- pages
 
-    pub fn page_ui(&mut self, ui: &mut egui::Ui, page: Page, snapshot: Option<&Snapshot>) {
+    pub fn page_ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        page: Page,
+        snapshot: Option<&Snapshot>,
+    ) -> Option<Event> {
         let mut pages = std::mem::take(&mut self.pages);
-        pages.ui(ui, page, self, snapshot);
+        let event = pages.ui(ui, page, self, snapshot);
         self.pages = pages;
+        event
     }
 
     /// Where the configurator drew the photo last frame.

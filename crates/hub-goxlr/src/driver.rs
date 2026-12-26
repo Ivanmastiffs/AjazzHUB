@@ -93,6 +93,11 @@ pub struct Found {
     pub minis: usize,
 }
 
+/// Whether TC-Helicon's driver is installed.
+pub fn has_driver() -> bool {
+    library_path().exists()
+}
+
 /// Looks for a GoXLR Mini. The driver is asked for the USB ids only.
 /// Not while a [`crate::Session`] is open: it would end it.
 pub fn find() -> Result<Found> {

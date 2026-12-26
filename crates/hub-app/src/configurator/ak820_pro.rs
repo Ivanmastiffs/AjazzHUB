@@ -120,8 +120,8 @@ const KEYS: [KeySpec; 81] = [
 /// Keycap corner radius, pixels.
 const KEY_RADIUS: f32 = 7.0;
 
-/// Official colours; the black one is framed smaller and is scaled onto
-/// the purple one's case (bodies measured with the cutout).
+/// The colours still sold; the black one is framed smaller and is scaled
+/// onto the purple one's case (bodies measured with the cutout).
 static COLORS: [ColorVariant; 2] = [
     ColorVariant {
         id: "purple",
@@ -259,6 +259,21 @@ mod tests {
         let want = [x, y, x + w, y + h].map(|v| v as f32);
         for (got, want) in edges.iter().zip(want) {
             assert!((got - want).abs() < 0.5, "crop {edges:?}, cutout {want:?}");
+        }
+    }
+
+    /// Every colour has its case where the main photo has it, and nothing of
+    /// the white background on its outline.
+    #[test]
+    fn every_colour_lines_up_with_the_hotspots() {
+        use crate::configurator::photo_view::cutout;
+        for c in &COLORS {
+            let mut full = image::load_from_memory(c.bytes).unwrap().to_rgba8();
+            let (cut, [x, y]) = cutout(&mut full, Some(5.0)).unwrap();
+            let found = [x, y, x + cut.width(), y + cut.height()];
+            for (got, want) in found.iter().zip(c.body) {
+                assert!(got.abs_diff(want) <= 1, "{}: {found:?}", c.id);
+            }
         }
     }
 

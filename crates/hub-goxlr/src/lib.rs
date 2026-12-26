@@ -9,6 +9,7 @@
 //! - `mixer`    — what the board should do, and the rules of its buttons;
 //! - `mic`      — settings of the microphone;
 //! - `lights`   — colours and animations;
+//! - `show`     — the animations, played from here;
 //! - `driver`   — the driver's library;
 //! - `programs` — the other programs that drive the board;
 //! - `session`  — one open board: requests, buttons and faders.
@@ -20,6 +21,7 @@ pub mod lights;
 pub mod mic;
 pub mod mixer;
 pub mod protocol;
+pub mod show;
 
 #[cfg(windows)]
 mod driver;
@@ -29,7 +31,7 @@ mod programs;
 mod session;
 
 #[cfg(windows)]
-pub use driver::{Found, Version, find};
+pub use driver::{Found, Version, find, has_driver};
 #[cfg(windows)]
 pub use programs::{Program, other_program};
 #[cfg(windows)]

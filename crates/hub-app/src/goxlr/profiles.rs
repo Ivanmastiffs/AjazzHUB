@@ -1,15 +1,18 @@
 //! The profiles: named copies of a part of the settings, all in one file
-//! of ours. The first time they are those of GoXLR Utility, whose own files
-//! are only read. The active one follows the settings: it is written down
+//! of ours. The first time they are those of the original app and those of
+//! GoXLR Utility, whose own files are only read. The active one follows the settings: it is written down
 //! again when another takes its place.
 
 use super::import::{self, Found};
-use super::settings;
+use super::{factory, settings};
+use crate::share;
 use hub_i18n::tr;
 use serde_json::{Map, Value, json};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
+/// What the exported files are for.
+pub const DEVICE: &str = "GoXLR Mini";
 const LONGEST_NAME: usize = 64;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,6 +37,14 @@ impl Kind {
                 "/lighting",
             ],
             Kind::Mic => &["/mic_status", "/levels/bleep", "/levels/deess"],
+        }
+    }
+
+    /// Its name in the files.
+    fn key(self) -> &'static str {
+        match self {
+            Kind::Mixer => "mixer",
+            Kind::Mic => "mic",
         }
     }
 
@@ -196,23 +207,45 @@ pub struct Profiles {
     /// The file is there but could be neither read nor moved: not to be
     /// written over.
     locked: bool,
+    /// Those of the original app were added once: one that is missing was
+    /// deleted by the user.
+    factory: bool,
 }
 
 impl Profiles {
     pub fn load(file: PathBuf) -> Self {
-        Self::load_or(file, import::find)
+        let mut all = Self::load_or(file, import::find);
+        all.add_factory();
+        all
+    }
+
+    /// Those of the original app, once. A name already there is not touched:
+    /// it may be the user's own version.
+    fn add_factory(&mut self) {
+        if std::mem::replace(&mut self.factory, true) {
+            return;
+        }
+        let found = factory::all();
+        for (set, new) in [(&mut self.mixer, found.mixer), (&mut self.mic, found.mic)] {
+            for (name, profile) in new {
+                if set.place(&name).is_none() {
+                    set.profiles.push((name, profile));
+                }
+            }
+        }
     }
 
     /// `first` gives the profiles to start from when there is no file.
     fn load_or(file: PathBuf, first: impl FnOnce() -> Found) -> Self {
         let problem = match std::fs::read(&file) {
             Ok(raw) => match Self::understand(&raw) {
-                Some((mixer, mic)) => {
+                Some((mixer, mic, factory)) => {
                     return Self {
                         file,
                         mixer,
                         mic,
                         locked: false,
+                        factory,
                     };
                 }
                 None => "not understood".to_owned(),
@@ -236,13 +269,15 @@ impl Profiles {
             mixer: Set::new(found.mixer, found.active_mixer.as_deref()),
             mic: Set::new(found.mic, found.active_mic.as_deref()),
             locked: false,
+            factory: false,
         }
     }
 
-    fn understand(raw: &[u8]) -> Option<(Set, Set)> {
+    fn understand(raw: &[u8]) -> Option<(Set, Set, bool)> {
         let value: Value = serde_json::from_slice(raw).ok()?;
         let mixer = Set::from_json(value.get("mixer")?)?;
-        Some((mixer, Set::from_json(value.get("mic")?)?))
+        let mic = Set::from_json(value.get("mic")?)?;
+        Some((mixer, mic, value["factory"] == json!(true)))
     }
 
     fn set(&mut self, kind: Kind) -> &mut Set {
@@ -274,6 +309,9 @@ impl Profiles {
             let set = self.set(kind);
             if !written.is_empty() {
                 set.active = set.place(&written);
+            }
+            if fresh && written.is_empty() && set.active.is_none() {
+                set.active = set.place(factory::first(kind));
             }
             if fresh && let Some(place) = set.active {
                 let new = settings::adopt(&set.profiles[place].1);
@@ -366,6 +404,92 @@ impl Profiles {
         Ok(())
     }
 
+    /// Back to what the original app says; if it is the one in use, the
+    /// settings follow.
+    pub fn restore(&mut self, kind: Kind, name: &str, settings: &mut Value) -> Result<(), String> {
+        let set = self.set(kind);
+        let place = set.find(name)?;
+        let original = factory::profile(kind, name).ok_or_else(|| {
+            tr!(
+                "«{name}» non è un profilo predefinito",
+                "“{name}” is not a default profile"
+            )
+        })?;
+        let new = settings::adopt(&original);
+        set.profiles[place].1 = kind.part(&new);
+        if set.active == Some(place) {
+            kind.put(&new, settings);
+        }
+        Ok(())
+    }
+
+    /// Writes a profile to a file; the one in use as the settings are now.
+    pub fn export(
+        &self,
+        kind: Kind,
+        name: &str,
+        settings: &Value,
+        file: &Path,
+    ) -> Result<(), String> {
+        let set = match kind {
+            Kind::Mixer => &self.mixer,
+            Kind::Mic => &self.mic,
+        };
+        let place = set.find(name)?;
+        let part = if set.active == Some(place) {
+            kind.part(settings)
+        } else {
+            set.profiles[place].1.clone()
+        };
+        share::write(file, DEVICE, name, json!({kind.key(): part}))
+    }
+
+    /// Adds the profile of a file, ours or of the original app, under a free
+    /// name, which is returned. It is not used yet.
+    pub fn import(&mut self, kind: Kind, file: &Path) -> Result<String, String> {
+        let original = |extension: &str| {
+            file.extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case(extension))
+        };
+        let stem = || {
+            let stem = file.file_stem().unwrap_or_default().to_string_lossy();
+            stem.trim().chars().take(LONGEST_NAME - 4).collect()
+        };
+        let (name, of, found): (String, Kind, Value) = if original("goxlr") {
+            let raw = import::read_file(file)?;
+            (stem(), Kind::Mixer, import::mixer_profile(&raw)?)
+        } else if original("goxlrMicProfile") {
+            let raw = import::read_file(file)?;
+            let found = import::mic_profile(&String::from_utf8_lossy(&raw))?;
+            (stem(), Kind::Mic, found)
+        } else {
+            let (name, mut content) = share::read(file, DEVICE)?;
+            let of = if content[Kind::Mixer.key()].is_object() {
+                Kind::Mixer
+            } else {
+                Kind::Mic
+            };
+            (name, of, content[of.key()].take())
+        };
+        if of != kind {
+            return Err(match of {
+                Kind::Mixer => tr("è un profilo del mixer", "it is a mixer profile"),
+                Kind::Mic => tr("è un profilo del microfono", "it is a microphone profile"),
+            }
+            .into());
+        }
+        if !found.is_object() {
+            return Err(tr("il file è rovinato", "the file is damaged").into());
+        }
+        let set = self.set(kind);
+        let name = set.free_name(&name);
+        let name = set.new_name(&name, None)?;
+        // Only what is known, with nothing missing.
+        let part = kind.part(&settings::adopt(&found));
+        set.profiles.push((name.clone(), part));
+        Ok(name)
+    }
+
     pub fn save(&self) -> std::io::Result<()> {
         if self.locked {
             return Err(std::io::Error::other(tr(
@@ -373,7 +497,11 @@ impl Profiles {
                 "the profiles file cannot be read, leaving it as it is",
             )));
         }
-        let all = json!({"mixer": self.mixer.to_json(), "mic": self.mic.to_json()});
+        let all = json!({
+            "mixer": self.mixer.to_json(),
+            "mic": self.mic.to_json(),
+            "factory": self.factory,
+        });
         settings::save(&self.file, &all)
     }
 }
@@ -477,6 +605,63 @@ mod tests {
     }
 
     #[test]
+    fn those_of_the_original_app_are_added_once() {
+        let folder = folder("factory");
+        let file = folder.join("goxlr-profiles.json");
+        let mine = || Found {
+            mixer: vec![(
+                "default".into(),
+                json!({"levels": {"volumes": {"Music": 9}}}),
+            )],
+            ..Found::default()
+        };
+        let mut all = Profiles::load_or(file.clone(), mine);
+        all.add_factory();
+        assert_eq!(
+            all.names().mixer,
+            [
+                "default",
+                "Default - Red",
+                "Default - Teal Blue",
+                "Default - Vaporwave",
+                "Sleep"
+            ]
+        );
+        assert_eq!(all.names().mic, ["DEFAULT"]);
+        let mut now = settings::default();
+        all.use_one(Kind::Mixer, "default", &mut now).unwrap();
+        assert_eq!(*music(&now), 9, "the user's own version is kept");
+        // Restored while in use, and while not.
+        all.restore(Kind::Mixer, "default", &mut now).unwrap();
+        assert_eq!(*music(&now), 123);
+        let before = now.clone();
+        all.restore(Kind::Mixer, "Sleep", &mut now).unwrap();
+        assert_eq!(now, before);
+        assert!(all.restore(Kind::Mixer, "nobody", &mut now).is_err());
+        // One deleted does not come back.
+        all.delete(Kind::Mixer, "Sleep").unwrap();
+        all.save().unwrap();
+        let mut again = Profiles::load_or(file, || panic!("not the first time"));
+        again.add_factory();
+        assert_eq!(again.names().mixer.len(), 4);
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn who_starts_now_starts_from_the_original_default() {
+        let mut all = with(Set::default(), Set::default());
+        all.add_factory();
+        let mut now = settings::default();
+        all.settle(&mut now, true).unwrap();
+        assert_eq!(
+            now["active_profiles"],
+            json!({"mixer": "Default", "mic": "DEFAULT"})
+        );
+        assert_eq!(*music(&now), 123);
+        assert_eq!(now["mic_status"]["mic_gains"]["Dynamic"], 30);
+    }
+
+    #[test]
     fn a_new_profile_is_a_copy_and_active() {
         let mut all = profiles();
         let mut now = settings::default();
@@ -577,9 +762,51 @@ mod tests {
                 None,
             ),
             locked: false,
+            factory: false,
         };
         let told = ["a", "b", "c"].map(|n| profiles.is_condenser(n));
         assert_eq!(told, [true, false, false]);
+    }
+
+    #[test]
+    fn a_profile_goes_through_a_file() {
+        let folder = folder("share");
+        let file = folder.join("mine.json");
+        let mut all = profiles();
+        let mut now = settings::default();
+        *now.pointer_mut("/levels/volumes/Music").unwrap() = json!(77);
+        // In use: as it is now, not as it was kept.
+        all.export(Kind::Mixer, "Day", &now, &file).unwrap();
+        assert!(all.import(Kind::Mic, &file).is_err(), "of the mixer");
+        assert_eq!(all.import(Kind::Mixer, &file).unwrap(), "Day 2");
+        assert_eq!(all.names().active_mixer.as_deref(), Some("Day"));
+        let mut then = settings::default();
+        all.use_one(Kind::Mixer, "Day 2", &mut then).unwrap();
+        assert_eq!(*music(&then), 77);
+        // Not in use.
+        all.export(Kind::Mic, "Desk", &now, &file).unwrap();
+        assert_eq!(all.import(Kind::Mic, &file).unwrap(), "Desk 2");
+        all.use_one(Kind::Mic, "Desk 2", &mut then).unwrap();
+        assert_eq!(then["levels"]["bleep"], -9);
+        assert!(all.export(Kind::Mic, "Nobody", &now, &file).is_err());
+        std::fs::write(&file, "{}").unwrap();
+        assert!(all.import(Kind::Mixer, &file).is_err());
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn files_of_the_original_app_are_imported() {
+        let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/goxlr/profiles");
+        let mut all = with(Set::default(), Set::default());
+        let mut now = settings::default();
+        let red = assets.join("Default - Red.goxlr");
+        assert_eq!(all.import(Kind::Mixer, &red).unwrap(), "Default - Red");
+        assert!(all.import(Kind::Mic, &red).is_err());
+        all.use_one(Kind::Mixer, "Default - Red", &mut now).unwrap();
+        let light = "/lighting/faders/A/colours/colour_two";
+        assert_eq!(now.pointer(light), Some(&json!("FF0000")));
+        let mic = assets.join("DEFAULT.goxlrMicProfile");
+        assert_eq!(all.import(Kind::Mic, &mic).unwrap(), "DEFAULT");
     }
 
     fn with(mixer: Set, mic: Set) -> Profiles {
@@ -588,6 +815,7 @@ mod tests {
             mixer,
             mic,
             locked: false,
+            factory: false,
         }
     }
 

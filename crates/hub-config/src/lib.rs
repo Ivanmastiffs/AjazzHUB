@@ -112,7 +112,7 @@ pub struct AppConfig {
     /// Look for new versions of AJAZZ HUB and of the devices' firmware at every start.
     pub check_updates: bool,
     /// Firmware already announced, by device name: each is announced once.
-    pub announced_firmware: std::collections::BTreeMap<String, u16>,
+    pub announced_versions: std::collections::BTreeMap<String, String>,
     /// Page transitions, slides and fades. Off = every change is immediate.
     pub animations: bool,
     /// Last lighting AJAZZ HUB applied successfully (the keyboard cannot be read back).
@@ -141,7 +141,7 @@ impl Default for AppConfig {
             log_level: LogLevel::default(),
             battery_notifications: true,
             check_updates: true,
-            announced_firmware: Default::default(),
+            announced_versions: Default::default(),
             animations: true,
             applied_lighting: None,
             applied_sleep: None,

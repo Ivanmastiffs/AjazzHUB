@@ -32,6 +32,7 @@ mod mouse;
 mod pixel_editor;
 mod profiles_page;
 mod screen;
+mod share;
 mod theme;
 mod tilt;
 mod tray;

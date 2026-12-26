@@ -37,6 +37,8 @@ pub struct Pages {
     macros: MacroPage,
     /// The active profile's name being typed on the Profili page.
     profile_name: Option<(u8, String)>,
+    /// Import and export of the active profile.
+    transfer: super::profiles::Transfer,
     /// A DPI value or slider being dragged: sent on release.
     dpi_drag: Option<(usize, u16)>,
     /// A colour being picked and when it last changed: sent once it settles.
@@ -56,6 +58,7 @@ impl Default for Pages {
             panel_slide: 1.0,
             macros: MacroPage::default(),
             profile_name: None,
+            transfer: Default::default(),
             dpi_drag: None,
             color_edit: None,
             option_drag: None,
@@ -86,8 +89,7 @@ impl Pages {
                 macro_page::Event::Error(t) => Event::Error(t),
             }),
             Page::Profiles => {
-                super::profiles::ui(ui, mouse, &mut self.profile_name);
-                None
+                super::profiles::ui(ui, mouse, &mut self.profile_name, &mut self.transfer)
             }
             Page::Settings => {
                 self.settings(ui, mouse);
@@ -781,7 +783,7 @@ fn apply_key(mouse: &mut Mouse, button: Button, draft: Draft) -> Option<Event> {
 }
 
 /// The original's steps: 50 DPI, 100 from the model's threshold up.
-fn snap_dpi(v: u16, variant: &proto::Variant) -> u16 {
+pub(super) fn snap_dpi(v: u16, variant: &proto::Variant) -> u16 {
     let step = if v >= variant.dpi_double_from {
         100
     } else {

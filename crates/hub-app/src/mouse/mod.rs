@@ -3,7 +3,8 @@
 //!
 //! - `link`    — the worker thread, the only code that talks to the mouse;
 //! - `actions` — names and editor of what a button does;
-//! - `pages`   — the four pages.
+//! - `pages`   — the four pages;
+//! - `share`   — a profile as a file.
 //!
 //! Options and DPI levels are sent as soon as they change, buttons with
 //! Applica. The mouse cannot give its macros back, so the macro library lives
@@ -13,6 +14,7 @@ mod actions;
 mod link;
 mod pages;
 mod profiles;
+mod share;
 
 use crate::macro_page::{self, Library};
 use eframe::egui;

@@ -16,7 +16,7 @@ const TIMEOUT: Duration = Duration::from_secs(3);
 const LIMIT: u64 = 4 * 1024 * 1024;
 
 /// The link its installer puts among the programs started by Windows, and
-/// where it is kept while it is taken away from there.
+/// the name it keeps in our folder once taken away from there.
 const LINK: &str = "GoXLR Utility.lnk";
 
 fn startup_folder() -> Option<PathBuf> {
@@ -24,27 +24,17 @@ fn startup_folder() -> Option<PathBuf> {
     Some(Path::new(&roaming).join(r"Microsoft\Windows\Start Menu\Programs\Startup"))
 }
 
-/// `None` if it never did, as far as the app knows.
-pub fn starts_with_windows(folder: &Path) -> Option<bool> {
-    link_state(&startup_folder()?, folder)
+/// It no longer starts with Windows: this app has taken its place. The link
+/// is kept in `folder`, not deleted.
+pub fn no_longer_start(folder: &Path) -> std::io::Result<()> {
+    startup_folder().map_or(Ok(()), |startup| put_away(&startup, folder))
 }
 
-pub fn start_with_windows(folder: &Path, on: bool) -> std::io::Result<()> {
-    let startup = startup_folder().ok_or(std::io::ErrorKind::NotFound)?;
-    move_link(&startup, folder, on)
-}
-
-fn link_state(startup: &Path, kept: &Path) -> Option<bool> {
-    if startup.join(LINK).exists() {
-        Some(true)
-    } else {
-        kept.join(LINK).exists().then_some(false)
+fn put_away(startup: &Path, kept: &Path) -> std::io::Result<()> {
+    match std::fs::rename(startup.join(LINK), kept.join(LINK)) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        result => result,
     }
-}
-
-fn move_link(startup: &Path, kept: &Path, on: bool) -> std::io::Result<()> {
-    let (from, to) = if on { (kept, startup) } else { (startup, kept) };
-    std::fs::rename(from.join(LINK), to.join(LINK))
 }
 
 /// The settings of the GoXLR Mini it is driving, if there is one.
@@ -122,18 +112,16 @@ fn content(raw: &[u8]) -> Result<&[u8], String> {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn its_start_up_link_goes_away_and_comes_back() {
+    fn its_start_up_link_is_put_away() {
         let root = std::env::temp_dir().join(format!("goxlr-link-{}", std::process::id()));
         let [startup, kept] = ["startup", "kept"].map(|n| root.join(n));
         std::fs::create_dir_all(&startup).unwrap();
         std::fs::create_dir_all(&kept).unwrap();
-        assert_eq!(link_state(&startup, &kept), None);
+        put_away(&startup, &kept).unwrap();
         std::fs::write(startup.join(LINK), "link").unwrap();
-        assert_eq!(link_state(&startup, &kept), Some(true));
-        move_link(&startup, &kept, false).unwrap();
-        assert_eq!(link_state(&startup, &kept), Some(false));
-        move_link(&startup, &kept, true).unwrap();
-        assert_eq!(std::fs::read(startup.join(LINK)).unwrap(), b"link");
+        put_away(&startup, &kept).unwrap();
+        assert!(!startup.join(LINK).exists());
+        assert_eq!(std::fs::read(kept.join(LINK)).unwrap(), b"link");
         std::fs::remove_dir_all(&root).unwrap();
     }
 
