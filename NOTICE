@@ -35,7 +35,7 @@ The crate crates/hub-goxlr is based on its goxlr-usb crate. Both are under
 the MIT License: goxlr-utility Copyright (c) 2022 - 2024 Craig McLure,
 Nathan Adams; goxlr-ui Copyright (c) 2022 Craig McLure. The licence text is
 in crates/hub-goxlr/LICENSE-GOXLR-UTILITY.
-The lighting page is laid out as the one of goxlr-ui, with its words and
+The mixer and lighting pages are laid out as those of goxlr-ui, with its words and
 colours. Its typeface, crates/hub-app/assets/goxlr/LeagueMono-NarrowRegular.ttf,
 is League Mono, Copyright (c) 2020 by Tyler Finck, under the SIL Open Font
 License 1.1 (LICENSE-LEAGUE-MONO, beside it).
