@@ -5,7 +5,7 @@
 //! program answers. So nothing here is sent step by step: [`Mixer::pending`]
 //! compares the whole wanted state with what the board already has.
 
-use crate::lights::{Hold, Lights};
+use crate::lights::Lights;
 use crate::mic::Mic;
 use crate::protocol::{
     Button, Channel, Command, Controls, Effect, Firmware, Light, MicSetting, Output, Write,
@@ -121,7 +121,6 @@ pub struct Mixer {
     /// Loudness of the bleep in decibels, -36 to 0.
     pub bleep: i8,
     pub lights: Lights,
-    pub hold: Hold,
     /// Silencing the voice chat also silences the microphone in it.
     pub chat_mute_cuts_mic: bool,
     pub long_press: Duration,
@@ -150,7 +149,6 @@ impl Mixer {
             mic: Mic::default(),
             bleep: -20,
             lights: Lights::default(),
-            hold: Hold::No,
             chat_mute_cuts_mic: true,
             long_press: Duration::from_millis(500),
             firmware: Firmware::default(),
@@ -171,7 +169,6 @@ impl Mixer {
     pub fn become_like(&mut self, new: Mixer) {
         let old = std::mem::replace(self, new);
         self.firmware = old.firmware;
-        self.hold = old.hold;
         self.presses = old.presses;
         self.positions = old.positions;
         self.sent = old.sent;
@@ -405,7 +402,7 @@ impl Mixer {
             all.extend(Write::one_mix(self.firmware.has_stream2()));
         }
         let dark = self.faders.map(|f| f.mute.everywhere());
-        all.extend(self.lights.held(self.hold).writes(dark, self.firmware));
+        all.extend(self.lights.writes(dark, self.firmware));
         all.push(Write::new(Command::ButtonLights, self.button_lights()));
         all
     }
@@ -415,7 +412,7 @@ impl Mixer {
     pub fn pending(&self) -> Vec<Write> {
         let mut writes = self.wanted();
         let has = |w: &Write| self.sent.get(&w.command) == Some(&w.body);
-        let recolour = self.lights.held(self.hold).colours_follow_animation()
+        let recolour = self.lights.colours_follow_animation()
             && writes
                 .iter()
                 .any(|w| w.command == Command::Animation && !has(w));
@@ -461,41 +458,6 @@ fn change_target(mute: &mut Mute, target: MuteTarget) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn an_animation_stops_and_goes_on() {
-        use crate::lights::AnimationMode;
-
-        let mut mixer = Mixer::new([Channel::Mic, Channel::Chat, Channel::Music, Channel::System]);
-        mixer.firmware = Firmware([1, 2, 1, 49]);
-        for mode in [AnimationMode::RainbowDark, AnimationMode::Simple] {
-            mixer.lights.animation.mode = mode;
-            let mut step = |hold| {
-                mixer.hold = hold;
-                let writes = mixer.pending();
-                for write in &writes {
-                    mixer.sent(write.clone());
-                }
-                writes
-            };
-            step(Hold::No);
-            let ready = step(Hold::Ready);
-            assert!(
-                ready
-                    .iter()
-                    .all(|w| matches!(w.command, Command::FaderStyle(_)))
-            );
-            // The colours, sent again, would cover what it has stopped at.
-            let [still] = &step(Hold::Still)[..] else {
-                panic!("only the animation changes");
-            };
-            assert_eq!(still.command, Command::Animation);
-            assert_eq!(still.body[..2], [0, mode as u8]);
-            let on = step(Hold::No);
-            let on = on.iter().find(|w| w.command == Command::Animation);
-            assert_eq!(on.unwrap().body[..2], [1, mode as u8]);
-        }
-    }
 
     /// A mixer whose board is up to date, and its hands.
     struct Desk {

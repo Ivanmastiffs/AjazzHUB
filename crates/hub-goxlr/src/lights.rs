@@ -55,18 +55,6 @@ pub struct Animation {
     /// 0 to 100; what they change depends on the mode.
     pub modifiers: [u8; 2],
     pub waterfall: Waterfall,
-    /// Stopped where it is; it goes on from there.
-    pub still: bool,
-}
-
-/// The animation stopped for the user to see where it is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Hold {
-    #[default]
-    No,
-    /// Still going, with everything it lights to be seen.
-    Ready,
-    Still,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -139,19 +127,7 @@ impl Lights {
 
     /// Changing the animation spoils the colours: they have to follow.
     pub(crate) fn colours_follow_animation(&self) -> bool {
-        self.animation.mode.uses_colours() && !self.animation.still
-    }
-
-    /// Stopped to be looked at: the faders lit up to where they are, sound
-    /// or not.
-    pub(crate) fn held(mut self, hold: Hold) -> Self {
-        if hold != Hold::No {
-            for fader in &mut self.faders {
-                (fader.gradient, fader.meter) = (false, false);
-            }
-            self.animation.still = hold == Hold::Still;
-        }
-        self
+        self.animation.mode.uses_colours()
     }
 
     fn animation(&self) -> Write {
@@ -159,7 +135,7 @@ impl Lights {
         Write::new(
             Command::Animation,
             [
-                u8::from(a.mode != AnimationMode::None && !a.still),
+                u8::from(a.mode != AnimationMode::None),
                 a.mode as u8,
                 a.modifiers[0].min(100),
                 a.modifiers[1].min(100),
@@ -233,7 +209,6 @@ mod tests {
             mode: AnimationMode::RainbowBright,
             modifiers: [40, 200],
             waterfall: Waterfall::Off,
-            still: false,
         };
         assert_eq!(lights.animation().body, [1, 2, 40, 100, 2]);
         // Old firmware does not know the command.

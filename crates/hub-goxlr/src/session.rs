@@ -327,7 +327,6 @@ mod tests {
             },
             modifiers: [next() as u8, next() as u8],
             waterfall: [Waterfall::Down, Waterfall::Up, Waterfall::Off][next() as usize],
-            still: false,
         };
         mixer
     }
