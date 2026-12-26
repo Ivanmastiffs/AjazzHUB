@@ -212,6 +212,21 @@ fn device_ids(enumerator: &str) -> Vec<String> {
     }
 }
 
+/// The level is on one of the device's nodes: a headset's is on that of its
+/// hands-free service.
+pub(crate) fn bluetooth_battery(name: &str) -> Option<u8> {
+    ["BTHENUM", "BTHLE", "BTHHFENUM"]
+        .into_iter()
+        .flat_map(device_ids)
+        .filter_map(|id| DevNode::locate(&id))
+        .filter(|node| {
+            node.string(&DEVPKEY_Device_FriendlyName)
+                .or_else(|| node.string(&DEVPKEY_NAME))
+                .is_some_and(|n| n.contains(name))
+        })
+        .find_map(|node| node.byte(&DEVPKEY_BATTERY_LEVEL).filter(|&p| p <= 100))
+}
+
 /// Bluetooth LE HID devices paired with this PC, connected or not.
 pub(crate) fn paired_ble_hid() -> Vec<PairedBleDevice> {
     let mut out: Vec<PairedBleDevice> = Vec::new();
