@@ -554,6 +554,8 @@ fn uninstall_steps(shared: &Shared) -> Result<(), String> {
 
     report(shared, 0.4, tr("Rimozione dei file…", "Removing files…"));
     let dest = previous_location().unwrap_or_else(standard_dir);
+    // The links of Elgato's store go back to its program.
+    let _ = crate::takeover::set(&dest.join(APP_EXE), false);
     if dest.join(APP_EXE).exists() || dest == standard_dir() {
         remove_dir(&dest)?;
     }

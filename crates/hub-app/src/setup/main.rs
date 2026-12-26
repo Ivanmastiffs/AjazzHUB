@@ -13,6 +13,8 @@
 #[path = "../brand.rs"]
 mod brand;
 mod install;
+#[path = "../streamdeck/takeover.rs"]
+mod takeover;
 #[path = "../theme.rs"]
 mod theme;
 
