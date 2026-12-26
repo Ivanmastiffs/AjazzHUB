@@ -3,8 +3,8 @@
 
 use super::keeper::{Action, Board};
 use super::profiles::Kind;
+use super::utility_look::{BETWEEN, EDGE, GAP, PANEL_HEIGHT, Sheet, VOLUME};
 use super::{Goxlr, lighting, picture, profiles_page, routing, utility};
-use crate::configurator::layout;
 use crate::theme::palette;
 use crate::ui_kit as kit;
 use eframe::egui::{self, RichText};
@@ -157,7 +157,7 @@ impl Pages {
             .id_salt(("goxlr", page as u8))
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                let most = if page == Page::Lighting {
+                let most = if matches!(page, Page::Lighting | Page::Mixer) {
                     1700.0
                 } else {
                     1060.0
@@ -404,76 +404,60 @@ pub(super) fn halves(
 
 // ------------------------------------------------------------------- mixer
 
+/// Names and order of GoXLR Utility.
+const INPUT_VOLUMES: Names = &[
+    ("Mic", "Mic", "Microphone"),
+    ("Chat", "Chat Vocale", "Voice Chat"),
+    ("Music", "Musica", "Music"),
+    ("Game", "Gioco", "Game"),
+    ("Console", "Console", "Console"),
+    ("LineIn", "Line In", "Line In"),
+    ("System", "Sistema", "System"),
+    ("Sample", "Campioni", "Samples"),
+];
+const OUTPUT_VOLUMES: Names = &[
+    ("LineOut", "Line Out", "Line Out"),
+    ("Headphones", "Cuffie", "Headphones"),
+    ("MicMonitor", "Monitor Mic", "Mic Monitor"),
+];
+
+/// As in GoXLR Utility: the board above, every volume below.
 fn mixer(ui: &mut egui::Ui, g: &mut Goxlr) {
-    const VOLUMES: f32 = 340.0;
-    const GAP: f32 = 28.0;
+    // The words under the panels, and the space around them.
+    const MORE: f32 = 80.0;
     let space = ui.available_size();
-    let wide = space.x > 760.0;
-    let room = if wide {
-        space.x - VOLUMES - GAP
-    } else {
-        space.x
-    };
-    let size = picture::fit(egui::vec2(room, (space.y - 40.0).clamp(420.0, 860.0)));
-    if wide {
-        let left = ((room - size.x) / 2.0).max(0.0);
-        ui.horizontal_top(|ui| {
-            ui.spacing_mut().item_spacing.x = 0.0;
-            ui.add_space(left);
-            picture::ui(ui, g, size);
-            ui.add_space(room - size.x - left + GAP);
-            ui.vertical(|ui| {
-                ui.set_width(VOLUMES);
-                ui.spacing_mut().item_spacing.x = 8.0;
-                // From the right edge and back, as the panels of the others.
-                let out = layout::panel_out(ui.ctx()) * (VOLUMES + GAP);
-                let moved = egui::emath::TSTransform::from_translation(egui::vec2(out, 0.0));
-                ui.with_visual_transform(moved, |ui| other_volumes(ui, g));
-            });
-        });
-    } else {
-        ui.vertical_centered(|ui| picture::ui(ui, g, size));
-        ui.add_space(12.0);
-        other_volumes(ui, g);
-    }
-}
-
-/// The channels that have no fader.
-fn other_volumes(ui: &mut egui::Ui, g: &mut Goxlr) {
-    let on_faders: Vec<String> = FADERS
-        .iter()
-        .map(|f| g.text(&format!("/fader_status/{f}/channel")).to_owned())
-        .collect();
-    let others: Vec<&str> = CHANNELS
-        .iter()
-        .map(|(k, _, _)| *k)
-        .filter(|k| !on_faders.iter().any(|f| f == k))
-        .collect();
-    kit::panel(ui, |ui| {
-        kit::section(ui, tr("Altri volumi", "Other volumes"), |ui| {
-            for channel in &others {
-                ui.label(RichText::new(label(CHANNELS, channel)).color(palette(ui).text_secondary));
-                volume_slider(ui, g, channel);
-                ui.add_space(4.0);
+    let height = (space.y - PANEL_HEIGHT - MORE).clamp(240.0, 620.0);
+    let board = picture::fit(egui::vec2(space.x, height));
+    ui.vertical_centered(|ui| picture::ui(ui, g, board));
+    ui.add_space(12.0);
+    let groups = [
+        (tr("Ingressi", "Inputs"), INPUT_VOLUMES),
+        (tr("Uscite", "Outputs"), OUTPUT_VOLUMES),
+    ];
+    let width = |names: Names| names.len() as f32 * (VOLUME + GAP) - GAP + 2.0 * EDGE;
+    let whole = width(INPUT_VOLUMES) + BETWEEN + width(OUTPUT_VOLUMES);
+    let mut sheet = Sheet::new(ui, egui::vec2(whole, PANEL_HEIGHT));
+    let mut left = 0.0;
+    for (title, names) in groups {
+        sheet.panel(left, 0.0, width(names), title);
+        for (i, (channel, it, en)) in names.iter().enumerate() {
+            let x = left + EDGE + i as f32 * (VOLUME + GAP);
+            let at = format!("/levels/volumes/{channel}");
+            if let Some(new) = sheet.volume(x, channel, tr(it, en), g.number(&at)) {
+                g.set(&at, json!(new));
             }
-        });
-    });
-    kit::note(
-        ui,
-        tr(
-            "I cursori del GoXLR Mini non hanno il motore: se cambi il volume da qui, quello sulla scheda resta fermo e riprende il controllo quando lo riporti a quel punto.",
-            "The GoXLR Mini's faders have no motor: when you change a volume here, the one on the device stays put and takes over again once you move it to that point.",
-        ),
-    );
-}
-
-fn volume_slider(ui: &mut egui::Ui, g: &mut Goxlr, channel: &str) {
-    let at = format!("/levels/volumes/{channel}");
-    let mut v = percent(g.number(&at));
-    if wide_slider(ui, &mut v, 0..=100, "%") {
-        let raw = volume(v);
-        g.set(&at, json!(raw));
+        }
+        left += width(names) + BETWEEN;
     }
+    ui.vertical_centered(|ui| {
+        kit::note(
+            ui,
+            tr(
+                "I cursori del GoXLR Mini non hanno il motore: se cambi il volume da qui, quello sulla scheda resta fermo e riprende il controllo quando lo riporti a quel punto.",
+                "The GoXLR Mini's faders have no motor: when you change a volume here, the one on the device stays put and takes over again once you move it to that point.",
+            ),
+        );
+    });
 }
 // -------------------------------------------------------------- microphone
 
@@ -715,6 +699,59 @@ mod tests {
         }
         assert_eq!((volume(0), volume(100)), (0, 255));
         assert_eq!(percent(1), 0);
+    }
+
+    /// Every volume of the page is moved by a click on its own slider.
+    #[test]
+    fn every_volume_has_its_slider() {
+        let ctx = egui::Context::default();
+        crate::theme::install(&ctx);
+        let mut g = Goxlr::with(super::super::keeper::Worker::idle());
+        g.adopt(
+            0,
+            Board::Ours { stream2: false },
+            Some(super::super::settings::default()),
+        );
+        let names = [INPUT_VOLUMES, OUTPUT_VOLUMES].concat();
+        let volumes = |g: &Goxlr| -> Vec<i64> {
+            let at = |(key, _, _): &Name| g.number(&format!("/levels/volumes/{key}"));
+            names.iter().map(at).collect()
+        };
+        let mut pages = Pages::default();
+        let mut moved = vec![false; names.len()];
+        for x in (0..1360).step_by(20) {
+            let at = egui::pos2(x as f32, 700.0);
+            let button = |pressed| egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            let before = volumes(&g);
+            for events in [
+                vec![egui::Event::PointerMoved(at)],
+                // As quick as a click can be.
+                vec![button(true), button(false)],
+                vec![egui::Event::PointerGone],
+            ] {
+                let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1360.0, 900.0));
+                let input = egui::RawInput {
+                    screen_rect: Some(screen),
+                    events,
+                    ..Default::default()
+                };
+                let _ = ctx.run_ui(input, |ui| pages.ui(ui, Page::Mixer, &mut g));
+            }
+            let after = volumes(&g);
+            let changed: Vec<usize> = (0..names.len())
+                .filter(|i| before[*i] != after[*i])
+                .collect();
+            assert!(changed.len() <= 1, "{changed:?} at {x}");
+            for i in changed {
+                moved[i] = true;
+            }
+        }
+        assert!(moved.iter().all(|m| *m), "{moved:?}");
     }
 
     #[test]

@@ -81,10 +81,6 @@ impl Lighting {
             ],
         );
         ui.add_space(7.0);
-        if tab == Tab::Global && g.clocks.is_still() {
-            ui.vertical_centered(|ui| alike(ui, g));
-            return;
-        }
         let mut sheet = Sheet::new(ui, vec2(width, PANEL_HEIGHT));
         match tab {
             Tab::Global => self.global(&mut sheet, g),
@@ -204,20 +200,6 @@ impl Lighting {
     /// What GoXLR Utility does not have.
     fn more(&mut self, ui: &mut egui::Ui, g: &mut Goxlr) {
         ui.vertical_centered(|ui| {
-            if g.clocks
-                .now()
-                .is_some_and(|a| a.turns() || a.drops().is_some())
-                && ui
-                    .button(tr("A tempo con il mixer", "In time with the mixer"))
-                    .on_hover_text(tr(
-                        "Ferma le luci del mixer: rendi uguale il disegno e ripartono insieme.",
-                        "Stops the mixer's lights: make the drawing alike and they go on together.",
-                    ))
-                    .on_hover_cursor(CursorIcon::PointingHand)
-                    .clicked()
-            {
-                g.hold();
-            }
             if !self.before.is_empty()
                 && ui
                     .button(tr("Torna ai colori di prima", "Back to the colours before"))
@@ -230,87 +212,6 @@ impl Lighting {
             }
         });
     }
-}
-
-/// With the board stopped: the drawing is made alike, without haste.
-fn alike(ui: &mut egui::Ui, g: &mut Goxlr) {
-    g.held = std::time::Instant::now();
-    let Some(now) = g.clocks.now() else {
-        return;
-    };
-    ui.add_space(24.0);
-    ui.label(tr(
-        "Il mixer è fermo: sposta i cursori finché il disegno è uguale, poi premi Fatto.",
-        "The mixer has stopped: move the sliders until the drawing is alike, then press Done.",
-    ));
-    ui.add_space(24.0);
-    let strips = f32::from(u8::from(now.turns()) + u8::from(now.drops().is_some()));
-    ui.horizontal(|ui| {
-        let width = strips * (STRIP + 24.0) + 80.0;
-        ui.spacing_mut().item_spacing.x = 24.0;
-        ui.add_space(((ui.available_width() - width) / 2.0 - 24.0).max(0.0));
-        if now.turns() {
-            let name = tr("Colore della X", "Colour of the X");
-            let hue = |x: f32| super::animation::wheel(x.into());
-            if let Some(new) = strip(ui, name, now.logo_hue(), hue) {
-                g.clocks.set_logo(new);
-            }
-        }
-        if let Some(fallen) = now.drops() {
-            let name = if now.rises() {
-                tr("Luce che sale", "Rising light")
-            } else {
-                tr("Luce che scende", "Falling light")
-            };
-            let light = |x: f32| Color32::from_gray((30.0 + 190.0 * x) as u8);
-            if let Some(new) = strip(ui, name, fallen, light) {
-                g.clocks.set_fallen(new);
-            }
-        }
-        if ui
-            .button(tr("Fatto", "Done"))
-            .on_hover_cursor(CursorIcon::PointingHand)
-            .clicked()
-        {
-            g.let_go();
-        }
-    });
-}
-
-const STRIP: f32 = 320.0;
-
-/// A slider from 0 to 1 that shows what it chooses from.
-fn strip(
-    ui: &mut egui::Ui,
-    name: &str,
-    value: f64,
-    colour: impl Fn(f32) -> Color32,
-) -> Option<f64> {
-    const STEPS: usize = 80;
-    ui.vertical(|ui| {
-        ui.label(name);
-        let (place, response) =
-            ui.allocate_exact_size(vec2(STRIP, 22.0), egui::Sense::click_and_drag());
-        let response = response.on_hover_cursor(CursorIcon::ResizeHorizontal);
-        response.widget_info(|| egui::WidgetInfo::slider(true, value, name));
-        let at = |x: f32| place.left() + x * STRIP;
-        for step in 0..STEPS {
-            let [from, to] = [step, step + 1].map(|n| n as f32 / STEPS as f32);
-            let piece = Rect::from_x_y_ranges(at(from)..=at(to), place.y_range());
-            ui.painter().rect_filled(piece, 0.0, colour(from));
-        }
-        let handle = Rect::from_center_size(
-            egui::pos2(at(value as f32), place.center().y),
-            vec2(8.0, 30.0),
-        );
-        let edge = Stroke::new(2.0, Color32::BLACK);
-        let inside = egui::StrokeKind::Inside;
-        ui.painter().rect(handle, 3.0, Color32::WHITE, edge, inside);
-        let pointer = response.interact_pointer_pos()?;
-        let new = (pointer.x - place.left()) / STRIP;
-        Some(f64::from(new.clamp(0.0, 0.9999)))
-    })
-    .inner
 }
 
 /// How wide the tabs and the groups are.
@@ -630,40 +531,6 @@ mod tests {
             }
         }
         assert!(lost.is_empty(), "{} lost: {lost:?}", lost.len());
-    }
-
-    #[test]
-    fn the_lights_are_made_alike_and_go_on() {
-        let ctx = egui::Context::default();
-        crate::theme::install(&ctx);
-        let mut g = Goxlr::with(super::super::keeper::Worker::idle());
-        let mut all = settings::default();
-        all["lighting"]["animation"]["mode"] = json!("RainbowDark");
-        g.adopt(
-            0,
-            super::super::keeper::Board::Ours { stream2: false },
-            Some(all),
-        );
-        let mut page = Lighting::default();
-        let bottom = (0..60).map(|n| 899.0 - 3.0 * n as f32).find(|y| {
-            click(&ctx, &mut page, &mut g, egui::pos2(680.0, *y));
-            g.clocks.is_still()
-        });
-        let bottom = bottom.expect("the button is on the page") as i32;
-        let logo = |g: &Goxlr| g.clocks.now().unwrap().logo_hue();
-        let drops = |g: &Goxlr| g.clocks.now().unwrap().drops().unwrap();
-        let mut moved = [false; 2];
-        for y in (bottom - 300..bottom).step_by(5) {
-            let before = [logo(&g), drops(&g)];
-            click(&ctx, &mut page, &mut g, egui::pos2(500.0, y as f32));
-            moved[0] |= logo(&g) != before[0];
-            click(&ctx, &mut page, &mut g, egui::pos2(800.0, y as f32));
-            moved[1] |= drops(&g) != before[1];
-        }
-        assert_eq!(moved, [true; 2], "both sliders");
-        assert!(g.clocks.is_still(), "until the board has gone on");
-        g.clocks.go_on(1000.0);
-        assert!(!g.clocks.is_still());
     }
 
     #[test]

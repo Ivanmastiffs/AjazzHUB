@@ -1,18 +1,17 @@
-//! The board drawn on the Mixer page: it moves with the real one, and can
-//! be used with the mouse in the same places.
+//! The board drawn on the home screen and on the Mixer and Lighting pages: its faders move with the
+//! real ones and can be used with the mouse. As in GoXLR Utility it shows the
+//! colours that were chosen, not what the lights are doing.
 //!
 //! It is GoXLR Utility's own drawing (see NOTICE), taken apart once: the
 //! board without faders and lights, one fader, and the lights, which are
 //! then tinted in the user's colours. Only "MINI" is not in it: it comes
 //! from TC-Helicon's photo. There is no drawing of the white board.
 
-use super::animation::DARK;
 use super::pages::{CHANNELS, FADERS, percent, volume};
-use super::{Goxlr, PHOTO_PNG, lighting, settings, texture};
+use super::{Goxlr, PHOTO_PNG, lighting, texture};
 use crate::configurator::photo_view;
-use eframe::egui::{
-    self, Align2, Color32, CursorIcon, FontId, Pos2, Rect, RichText, Sense, Vec2, pos2, vec2,
-};
+use crate::tilt::{Body, Tilt};
+use eframe::egui::{self, Color32, CursorIcon, Pos2, Rect, RichText, Sense, Vec2, pos2, vec2};
 use hub_i18n::tr;
 use image::{Rgba, RgbaImage};
 use serde_json::json;
@@ -22,6 +21,8 @@ const PICTURE_PNG: &[u8] = include_bytes!("../../assets/goxlr/goxlr-mini.png");
 const SIZE: Vec2 = vec2(975.0, 1271.0);
 /// The drawing's own text and lights.
 const LIGHT: [u8; 3] = [35, 255, 255];
+/// A light that is off.
+const DARK: Color32 = Color32::from_gray(18);
 
 /// Left edge of each fader, and where the drawing has it.
 const FADER_X: [u32; 4] = [169, 355, 541, 726];
@@ -180,65 +181,16 @@ fn button_colour(style: &str, state: &str, [one, two]: [Color32; 2], blink: bool
     }
 }
 
-/// Whether a button shows its first colour in full.
-fn active(state: &str, blink: bool) -> bool {
-    state == "MutedToX" || state == "MutedToAll" && blink
-}
-
-/// A light beside a fader. All from 0 at the bottom to 1 at the top: its
-/// place, where the fader is, how far up the sound goes.
-fn meter_colour(style: &str, place: f32, fader: f32, sound: f32, both: [Color32; 2]) -> Color32 {
-    let [top, bottom] = both;
-    let gradient = bottom.lerp_to_gamma(top, place);
-    match style {
-        "Gradient" => gradient,
-        "GradientMeter" if place < sound => gradient,
-        "GradientMeter" => DARK,
-        "TwoColour" if place < fader => bottom,
-        "Meter" if place < sound => bottom,
-        _ => top,
-    }
-}
-
-/// Decibels between no light and all of them [hypothesis: by eye].
-const RANGE_DB: f32 = 48.0;
-
-/// How far up the lights go for a sound, after the fader.
-fn height(peak: f32, volume: f32) -> f32 {
-    let db = 20.0 * (peak * volume).max(1e-6).log10();
-    (db / RANGE_DB + 1.0).clamp(0.0, 1.0)
-}
-
-/// What the lights of one fader are doing.
-#[derive(Clone, Copy, Default)]
-struct Meter {
-    height: f32,
-    volume: f32,
-    /// When the fader last moved, and when this was last drawn.
-    moved: f64,
-    drawn: f64,
-}
-
-impl Meter {
-    /// With no sound to show, a fader being moved shows where it is.
-    const SHOWN: f64 = 0.6;
-
-    /// Up at once and down slowly, as lights do.
-    fn follow(&mut self, sound: f32, volume: f32, now: f64) {
-        if self.drawn == 0.0 {
-            self.moved = -1.0;
-        } else if (volume - self.volume).abs() > 0.002 {
-            self.moved = now;
-        }
-        let shown = if sound == 0.0 && self.moved >= 0.0 && now - self.moved < Self::SHOWN {
-            volume
-        } else {
-            sound
-        };
-        let fall = (now - self.drawn).clamp(0.0, 0.2) as f32 * 1.8;
-        self.height = shown.max(self.height - fall);
-        self.volume = volume;
-        self.drawn = now.max(1e-9);
+/// A light beside a fader, as GoXLR Utility shows it: `place` from 1 at the
+/// bottom to 15 at the top, `volume` from 0 to 255.
+fn meter_colour(style: &str, place: usize, volume: i64, [top, bottom]: [Color32; 2]) -> Color32 {
+    let lights = METER_LIGHTS as f32;
+    let lit = (place as f32) < (lights / 255.0 * volume as f32 + 0.25).ceil();
+    match (style.starts_with("Gradient"), lit) {
+        (true, true) => bottom.lerp_to_gamma(top, place as f32 / lights),
+        (true, false) => DARK,
+        (false, true) => bottom,
+        (false, false) => top,
     }
 }
 
@@ -259,9 +211,13 @@ fn under_photo(photo: Rect) -> Rect {
     photo.expand(EDGE * photo.width() / (SIZE.x - 2.0 * EDGE))
 }
 
-/// The board as it is now, over its photo in flight.
-pub fn over_photo(ui: &mut egui::Ui, g: &mut Goxlr, photo: Rect) {
-    draw_at(ui, g, under_photo(photo), false);
+/// The board as it is now, leaning by `tilt`, in the place of its photo.
+/// `sides`: its thickness is drawn too.
+pub fn in_place_of(painter: &egui::Painter, g: &Goxlr, photo: Rect, tilt: Tilt, sides: bool) {
+    // The photo is a little wider than the drawing.
+    let whole = under_photo(photo);
+    let whole = Rect::from_center_size(whole.center(), fit(whole.size()));
+    paint(painter, g, whole, tilt, sides);
 }
 
 /// A part of the board with lights of its own.
@@ -349,53 +305,120 @@ fn draw(ui: &mut egui::Ui, g: &mut Goxlr, size: Vec2, used: bool) -> Rect {
     photo_view::remember_page_photo(ui.ctx(), photo_on(whole));
     // Its photo is flying here or away from here.
     if !photo_view::photo_hidden(ui.ctx()) {
-        draw_at(ui, g, whole, used);
+        let over = if used { hands(ui, g, whole) } else { None };
+        paint(ui.painter(), g, whole, Tilt::default(), false);
+        if let Some(name) = over {
+            let round = 6.0 * whole.width() / SIZE.x;
+            let light = Color32::from_white_alpha(14);
+            ui.painter().rect_filled(name, round, light);
+        }
     }
     whole
 }
 
-fn draw_at(ui: &mut egui::Ui, g: &mut Goxlr, whole: Rect, used: bool) {
-    let Some(parts) = parts(ui.ctx()) else {
+/// The board itself: faders where they are, in the colours chosen.
+fn paint(painter: &egui::Painter, g: &Goxlr, whole: Rect, tilt: Tilt, sides: bool) {
+    let ctx = painter.ctx();
+    let Some(parts) = parts(ctx) else {
         return;
     };
     let scale = whole.width() / SIZE.x;
     let at = |p: Pos2| whole.min + p.to_vec2() * scale;
     let on = |r: Rect| Rect::from_min_max(at(r.min), at(r.max));
-    let painter = ui.painter().clone();
     let everything = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-    painter.image(parts.board.id(), whole, everything, Color32::WHITE);
+    let board = parts.board.id();
+    tilt.photo(painter, board, whole, Body::Slab, sides, Color32::WHITE);
     let shine = |r: Rect, colour: Color32| {
         let uv = Rect::from_min_max(
             (r.min.to_vec2() / SIZE).to_pos2(),
             (r.max.to_vec2() / SIZE).to_pos2(),
         );
-        painter.image(parts.lights.id(), on(r), uv, colour);
+        tilt.image(painter, parts.lights.id(), [whole, on(r)], uv, colour);
     };
-    let blink = ui.input(|i| i.time).rem_euclid(1.0) < 0.5;
+    let put = |texture: &egui::TextureHandle, r: Rect| {
+        let places = [whole, on(r)];
+        tilt.image(painter, texture.id(), places, everything, Color32::WHITE);
+    };
+    let blink = ctx.input(|i| i.time).rem_euclid(1.0) < 0.5;
     let mut flashing = false;
-    g.follow_lights();
-    let Some(animation) = g.clocks.now() else {
-        return;
-    };
-    let mut busy = animation.moves();
-    let turning = animation.both();
-    let colours = |g: &Goxlr, at: &str| {
-        turning.unwrap_or_else(|| {
-            ["one", "two"].map(|n| colour(g.text(&format!("{at}/colours/colour_{n}"))))
-        })
-    };
+    let colours =
+        |at: &str| ["one", "two"].map(|n| colour(g.text(&format!("{at}/colours/colour_{n}"))));
 
-    let accent = colour(g.text("/lighting/simple/Accent/colour_one"));
-    shine(LOGO, animation.logo(accent));
-    painter.image(parts.mini.id(), on(MINI), everything, Color32::WHITE);
+    shine(LOGO, colour(g.text("/lighting/simple/Accent/colour_one")));
+    put(&parts.mini, MINI);
 
     for (i, name) in FADERS.into_iter().enumerate() {
         let status = format!("/fader_status/{name}");
+        let channel = g.text(&format!("{status}/channel"));
+        let left = FADER_X[i] as f32;
+        let level = g.number(&format!("/levels/volumes/{channel}")) as f32 / 255.0;
+        // Short: only to join the steps of a quick movement.
+        let id = egui::Id::unique(("goxlr-fader", i, channel));
+        let level = ctx.animate_value_with_time(id, level, 0.05);
+
+        let light = format!("/lighting/faders/{name}");
+        let both = colours(&light);
+        let style = g.text(&format!("{light}/style"));
+        let lit = (level * 255.0).round() as i64;
+        for place in 0..METER_LIGHTS {
+            let colour = meter_colour(style, METER_LIGHTS - place, lit, both);
+            for side in 0..2 {
+                shine(meter_light(i, side, place).expand(1.0), colour);
+            }
+        }
+        let size = vec2(FADER_SIZE[0] as f32, FADER_SIZE[1] as f32);
+        put(
+            &parts.fader,
+            Rect::from_min_size(pos2(left, fader_top(level)), size),
+        );
+        // What it controls, when it is not what the board says.
+        let mut reading = format!("{}%", percent(lit));
+        if channel != PRINTED[i] {
+            reading = format!("{} {reading}", shown(channel));
+        }
+        let middle = at(pos2(left + size.x / 2.0, VOLUME_Y));
+        tilt.text(painter, whole, middle, reading, (23.0 * scale).max(9.0));
+
+        let state = g.text(&format!("{status}/mute_state"));
+        let button = format!("/lighting/buttons/Fader{}Mute", i + 1);
+        let style = g.text(&format!("{button}/off_style"));
+        shine(
+            mute_button(i),
+            button_colour(style, state, colours(&button), blink),
+        );
+        flashing |= state == "MutedToAll";
+    }
+
+    let state = g.text("/cough_button/state");
+    flashing |= state == "MutedToAll";
+    for (button, place, state) in [("Bleep", BLEEP, ""), ("Cough", MIC, state)] {
+        let button = format!("/lighting/buttons/{button}");
+        let style = g.text(&format!("{button}/off_style"));
+        shine(place, button_colour(style, state, colours(&button), blink));
+    }
+    if flashing {
+        ctx.request_repaint_after(Duration::from_millis(100));
+    }
+}
+
+/// What a channel is called on the board.
+fn shown(channel: &str) -> &'static str {
+    CHANNELS
+        .iter()
+        .find(|(key, _, _)| *key == channel)
+        .map_or("", |(_, _, en)| *en)
+}
+
+/// The mouse on the board drawn in `whole`; the name it is on, if any.
+fn hands(ui: &mut egui::Ui, g: &mut Goxlr, whole: Rect) -> Option<Rect> {
+    let scale = whole.width() / SIZE.x;
+    let at = |p: Pos2| whole.min + p.to_vec2() * scale;
+    let on = |r: Rect| Rect::from_min_max(at(r.min), at(r.max));
+    let mut over = None;
+    for (i, name) in FADERS.into_iter().enumerate() {
+        let status = format!("/fader_status/{name}");
         let channel = g.text(&format!("{status}/channel")).to_owned();
-        let shown = CHANNELS
-            .iter()
-            .find(|(key, _, _)| *key == channel)
-            .map_or("", |(_, _, en)| *en);
+        let shown = shown(&channel);
         let left = FADER_X[i] as f32;
         let middle = left + FADER_SIZE[0] as f32 / 2.0;
 
@@ -404,29 +427,27 @@ fn draw_at(ui: &mut egui::Ui, g: &mut Goxlr, whole: Rect, used: bool) {
             pos2(middle - COLUMN / 2.0 + 4.0, NAMES_Y[0] - 8.0),
             pos2(middle + COLUMN / 2.0 - 4.0, NAMES_Y[1] + 4.0),
         );
-        let mut chosen = None;
-        if used {
-            let response = ui
-                .interact(on(place), ui.scope_id().with(("name", i)), Sense::click())
-                .on_hover_cursor(CursorIcon::PointingHand)
-                .on_hover_text(tr("Scegli il canale", "Choose the channel"));
-            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, shown));
-            if response.hovered() {
-                painter.rect_filled(on(place), 6.0 * scale, Color32::from_white_alpha(14));
-            }
-            egui::Popup::menu(&response).show(|ui| {
-                for (key, _, en) in CHANNELS {
-                    if ui.selectable_label(*key == channel, *en).clicked() {
-                        chosen = Some(*key);
-                    }
-                }
-            });
+        let response = ui
+            .interact(on(place), ui.scope_id().with(("name", i)), Sense::click())
+            .on_hover_cursor(CursorIcon::PointingHand)
+            .on_hover_text(tr("Scegli il canale", "Choose the channel"));
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, shown));
+        if response.hovered() {
+            over = Some(on(place));
         }
+        let mut chosen = None;
+        egui::Popup::menu(&response).show(|ui| {
+            for (key, _, en) in CHANNELS {
+                if ui.selectable_label(*key == channel, *en).clicked() {
+                    chosen = Some(*key);
+                }
+            }
+        });
         if let Some(new) = chosen.filter(|new| *new != channel) {
             g.set(&format!("{status}/channel"), json!(new));
             continue;
         }
-        // The fader.
+
         let volume_place = format!("/levels/volumes/{channel}");
         let track = Rect::from_min_max(
             pos2(left - 4.0, TRAVEL[0]),
@@ -435,130 +456,36 @@ fn draw_at(ui: &mut egui::Ui, g: &mut Goxlr, whole: Rect, used: bool) {
                 TRAVEL[1] + FADER_SIZE[1] as f32,
             ),
         );
-        // The same in flight and on the page, so the lights go on as they were.
-        let id = egui::Id::unique(("goxlr-fader", i));
-        let mut level = g.number(&volume_place) as f32 / 255.0;
-        if used {
-            let response = ui
-                .interact(on(track), id, Sense::click_and_drag())
-                .on_hover_cursor(CursorIcon::ResizeVertical);
-            if let Some(pointer) = response.interact_pointer_pos()
-                && (response.dragged() || response.clicked())
-            {
-                let y = (pointer.y - whole.top()) / scale;
-                let new = volume((volume_at(y) * 100.0).round() as i64);
-                if new != g.number(&volume_place) {
-                    g.set(&volume_place, json!(new));
-                }
-                level = new as f32 / 255.0;
+        let id = ui.scope_id().with(("fader", i));
+        let response = ui
+            .interact(on(track), id, Sense::click_and_drag())
+            .on_hover_cursor(CursorIcon::ResizeVertical);
+        if let Some(pointer) = response.interact_pointer_pos()
+            && (response.dragged() || response.clicked())
+        {
+            let y = (pointer.y - whole.top()) / scale;
+            let new = volume((volume_at(y) * 100.0).round() as i64);
+            if new != g.number(&volume_place) {
+                g.set(&volume_place, json!(new));
             }
-            response
-                .widget_info(|| egui::WidgetInfo::slider(true, f64::from(level) * 100.0, shown));
         }
-        // Short: only to join the steps of a quick movement.
-        let level = ui
-            .ctx()
-            .animate_value_with_time(id.with(&channel), level, 0.05);
+        let level = percent(g.number(&volume_place)) as f64;
+        response.widget_info(|| egui::WidgetInfo::slider(true, level, shown));
 
         let state = g.text(&format!("{status}/mute_state")).to_owned();
-        let silent = match state.as_str() {
-            "MutedToAll" => true,
-            "MutedToX" => g.text(&format!("{status}/mute_type")) == "All",
-            _ => false,
-        };
-        // Moved by hand on the board or here, it is the same.
-        let sound = settings::channel(&channel).map_or(0.0, |c| g.worker.levels.get(c));
-        let sound = if silent { 0.0 } else { height(sound, level) };
-        let now = ui.input(|i| i.time);
-        let id = id.with("meter");
-        let mut meter = ui.data(|d| d.get_temp::<Meter>(id)).unwrap_or_default();
-        meter.follow(sound, level, now);
-        ui.data_mut(|d| d.insert_temp(id, meter));
-        busy |= meter.height > 0.0;
-        let light = format!("/lighting/faders/{name}");
-        let both = colours(g, &light);
-        // The stopped board shows all the fader, sound or not.
-        let style = if g.clocks.is_still() {
-            "TwoColour"
-        } else {
-            g.text(&format!("{light}/style"))
-        };
-        let lit = if style.contains("Meter") {
-            meter.height
-        } else {
-            level
-        };
-        for place in 0..METER_LIGHTS {
-            // The middle of the light, from the bottom.
-            let y = 1.0 - (place as f32 + 0.5) / METER_LIGHTS as f32;
-            let own = if silent && !animation.covers_mute() {
-                DARK
-            } else {
-                meter_colour(style, y, level, meter.height, both)
-            };
-            let colour = animation.light(i, y, y < lit, own);
-            for side in 0..2 {
-                shine(meter_light(i, side, place).expand(1.0), colour);
-            }
-        }
-        let fader = Rect::from_min_size(
-            pos2(left, fader_top(level)),
-            vec2(FADER_SIZE[0] as f32, FADER_SIZE[1] as f32),
-        );
-        painter.image(parts.fader.id(), on(fader), everything, Color32::WHITE);
-        // What it controls, when it is not what the board says.
-        let mut reading = format!("{}%", percent((level * 255.0).round() as i64));
-        if channel != PRINTED[i] {
-            reading = format!("{shown} {reading}");
-        }
-        painter.text(
-            at(pos2(middle, VOLUME_Y)),
-            Align2::CENTER_CENTER,
-            reading,
-            FontId::proportional((23.0 * scale).max(9.0)),
-            Color32::from_gray(150),
-        );
-
-        let button = format!("/lighting/buttons/Fader{}Mute", i + 1);
-        let style = g.text(&format!("{button}/off_style"));
-        let light = button_colour(style, &state, colours(g, &button), blink);
-        shine(
-            mute_button(i),
-            animation.button(i, active(&state, blink), light),
-        );
-        flashing |= state == "MutedToAll";
-        if used && press(ui, on(mute_button(i)), i, &state, shown) {
+        if press(ui, on(mute_button(i)), i, &state, shown) {
             let new = toggled(&state);
             g.set(&format!("{status}/mute_state"), json!(new));
         }
     }
-
-    let bleep = "/lighting/buttons/Bleep";
-    let style = g.text(&format!("{bleep}/off_style"));
-    let light = button_colour(style, "", colours(g, bleep), blink);
-    shine(BLEEP, animation.button(4, false, light));
-    let mic = "/lighting/buttons/Cough";
-    let state = g.text("/cough_button/state").to_owned();
-    let style = g.text(&format!("{mic}/off_style"));
-    let light = button_colour(style, &state, colours(g, mic), blink);
-    shine(MIC, animation.button(5, active(&state, blink), light));
-    flashing |= state == "MutedToAll";
     // A button that mutes while held is only for the finger.
-    if used
-        && g.on("/cough_button/is_toggle")
+    let state = g.text("/cough_button/state").to_owned();
+    if g.on("/cough_button/is_toggle")
         && press(ui, on(MIC), 9, &state, tr("Microfono", "Microphone"))
     {
         g.set("/cough_button/state", json!(toggled(&state)));
     }
-    // A sound may start at any moment, and nothing else would say it.
-    let next = if busy {
-        33
-    } else if flashing {
-        100
-    } else {
-        150
-    };
-    ui.ctx().request_repaint_after(Duration::from_millis(next));
+    over
 }
 
 /// As a short press of the button on the board.
@@ -657,24 +584,6 @@ mod tests {
     }
 
     #[test]
-    fn the_lights_follow_sound_and_fader() {
-        assert_eq!((height(0.0, 1.0), height(1.0, 1.0)), (0.0, 1.0));
-        assert!(height(0.5, 0.3) < height(0.5, 0.9), "a fader up is louder");
-
-        let mut meter = Meter::default();
-        meter.follow(0.0, 0.5, 1.0);
-        assert_eq!(meter.height, 0.0, "opening the page moves nothing");
-        meter.follow(0.0, 0.8, 1.1);
-        assert_eq!(meter.height, 0.8, "moved in silence");
-        meter.follow(0.3, 0.9, 1.2);
-        assert!(meter.height < 0.8, "with a sound, the sound");
-        for i in 0..40 {
-            meter.follow(0.0, 0.9, 2.0 + f64::from(i) * 0.05);
-        }
-        assert_eq!(meter.height, 0.0);
-    }
-
-    #[test]
     fn the_photo_lands_on_the_board() {
         let whole = Rect::from_min_size(pos2(40.0, 90.0), fit(vec2(700.0, 800.0)));
         let back = under_photo(photo_on(whole));
@@ -685,14 +594,15 @@ mod tests {
     #[test]
     fn each_style_has_its_lights() {
         let both = [Color32::WHITE, Color32::RED];
-        let show = |style, place| meter_colour(style, place, 0.7, 0.4, both);
-        assert_eq!((show("Meter", 0.1), show("Meter", 0.6)), (both[1], both[0]));
-        assert_eq!(
-            (show("TwoColour", 0.6), show("TwoColour", 0.9)),
-            (both[1], both[0])
-        );
-        assert_ne!(show("GradientMeter", 0.1), DARK);
-        assert_eq!(show("GradientMeter", 0.6), DARK);
-        assert_ne!(show("Gradient", 0.6), DARK);
+        let show = |style, place, volume| meter_colour(style, place, volume, both);
+        for style in ["TwoColour", "Meter"] {
+            assert_eq!(show(style, 1, 128), both[1]);
+            assert_eq!(show(style, 15, 128), both[0]);
+        }
+        for style in ["Gradient", "GradientMeter"] {
+            assert_eq!(show(style, 15, 128), DARK);
+            assert_ne!(show(style, 1, 128), DARK);
+            assert_eq!((show(style, 15, 255), show(style, 1, 0)), (both[0], DARK));
+        }
     }
 }

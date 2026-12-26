@@ -10,26 +10,23 @@
 //! - `routing`  — the table of what is heard where;
 //! - `lighting` — colours and animations, chosen on the drawn board;
 //! - `utility_look` — its lists, wheels and sliders, as in GoXLR Utility;
-//! - `picture`  — the drawn board, which moves with the real one;
-//! - `sound`    — how loud each channel is.
+//! - `picture`  — the drawn board: faders, buttons and chosen colours.
 
-mod animation;
 mod import;
 mod keeper;
 mod lighting;
-mod pace;
 mod pages;
 mod picture;
 mod profiles;
 mod profiles_page;
 mod routing;
 mod settings;
-mod sound;
 mod utility;
 mod utility_look;
 
 use crate::configurator::photo_view::Cutout;
 use crate::configurator::profile::{ColorVariant, NormRect, PhotoAsset};
+use crate::tilt::Tilt;
 use eframe::egui;
 use hub_i18n::tr;
 use keeper::{Action, Board, Reply, Request, Worker};
@@ -98,7 +95,7 @@ fn texture(ctx: &egui::Context, name: &str, image: &image::RgbaImage) -> egui::T
     ctx.load_texture(name, image, options)
 }
 
-/// The picture for the home screen, decoded once and cached.
+/// The photo for the home screen, decoded once and cached.
 pub fn picture(ctx: &egui::Context) -> Option<Cutout> {
     let bytes = PHOTO.color().map_or(PHOTO.bytes, |c| c.bytes);
     let id = egui::Id::unique(("goxlr-mini-picture", is_white()));
@@ -138,20 +135,12 @@ pub struct Goxlr {
     /// Something a page could not do, still to be told.
     trouble: Option<String>,
     pages: pages::Pages,
-    /// Where the animations of the lights are.
-    clocks: animation::Clocks,
-    /// When the page with the stopped lights was last on screen.
-    held: std::time::Instant,
-    /// Where they were when the app was closed, until the board is ours.
-    kept: Option<Value>,
 }
 
 impl Goxlr {
     pub fn new(ctx: &egui::Context, file: PathBuf, profiles: PathBuf) -> Self {
         let folder = file.parent().map(Path::to_owned).unwrap_or_default();
-        let kept = std::fs::read_to_string(folder.join(LIGHTS)).ok();
         let mut new = Self::with(Worker::start(ctx.clone(), file, profiles));
-        new.kept = kept.and_then(|text| serde_json::from_str(&text).ok());
         new.folder = folder;
         new
     }
@@ -168,9 +157,6 @@ impl Goxlr {
             folder: PathBuf::new(),
             trouble: None,
             pages: pages::Pages::default(),
-            clocks: animation::Clocks::default(),
-            held: std::time::Instant::now(),
-            kept: None,
         }
     }
 
@@ -204,42 +190,13 @@ impl Goxlr {
                         tr("Applicato alla periferica.", "Applied to the device.").into(),
                     ));
                 }
-                Reply::Going => self.clocks.go_on(self.worker.pace.time()),
                 Reply::Failed(e) => {
                     self.starting = false;
                     event = Some(failed(e));
                 }
             }
         }
-        self.follow_lights();
-        if self.clocks.is_still() && self.held.elapsed() > LEFT {
-            self.let_go();
-        }
         event
-    }
-
-    /// The board's animation stops, and the drawn one, to be made alike.
-    fn hold(&mut self) {
-        self.held = std::time::Instant::now();
-        self.follow_lights();
-        self.clocks.hold();
-        self.worker.send(Request::Hold(true));
-    }
-
-    /// They go on together, as soon as the board has.
-    fn let_go(&mut self) {
-        self.held = std::time::Instant::now();
-        self.worker.send(Request::Hold(false));
-    }
-
-    fn follow_lights(&mut self) {
-        let clocks = std::mem::take(&mut self.clocks);
-        let time = self.worker.pace.time();
-        let clocks = match self.settings.is_some().then(|| self.kept.take()) {
-            Some(Some(kept)) => animation::Clocks::resume(self, &kept, time_of_day(), time),
-            _ => clocks,
-        };
-        self.clocks = animation::Clocks::follow(self, clocks, time);
     }
 
     fn adopt(&mut self, seq: u64, board: Board, settings: Option<Value>) {
@@ -262,9 +219,6 @@ impl Goxlr {
             return;
         };
         show(settings, at, &value);
-        if at.starts_with("/lighting/") && self.clocks.is_still() {
-            self.let_go();
-        }
         self.seq += 1;
         self.pending.retain(|p| p.at != at);
         self.pending.push(Pending {
@@ -277,7 +231,6 @@ impl Goxlr {
             at: at.to_owned(),
             value,
         });
-        self.follow_lights();
     }
 
     fn profile(&mut self, kind: Kind, action: Action) {
@@ -315,10 +268,16 @@ impl Goxlr {
         self.value(at).and_then(Value::as_bool).unwrap_or_default()
     }
 
-    /// The live board over its photo in flight, where the page has it.
-    pub fn over_photo(&mut self, ui: &mut egui::Ui, photo: egui::Rect) {
+    /// It is shown as on its pages wherever its photo would be: while the
+    /// board is ours. There is no drawing of the white one.
+    pub fn is_drawn(&self) -> bool {
+        self.settings.is_some() && !is_white()
+    }
+
+    /// The board as it is now, in the place of its photo.
+    pub fn paint(&self, painter: &egui::Painter, photo: egui::Rect, tilt: Tilt, sides: bool) {
         if self.settings.is_some() {
-            picture::over_photo(ui, self, photo);
+            picture::in_place_of(painter, self, photo, tilt, sides);
         }
     }
 
@@ -326,31 +285,6 @@ impl Goxlr {
         let mut pages = std::mem::take(&mut self.pages);
         pages.ui(ui, page, self);
         self.pages = pages;
-    }
-}
-
-/// The user has gone to another page and left the lights stopped.
-const LEFT: std::time::Duration = std::time::Duration::from_secs(1);
-/// Where the lights were when the app was closed.
-const LIGHTS: &str = "goxlr-lights.json";
-
-fn time_of_day() -> f64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0.0, |since| since.as_secs_f64())
-}
-
-impl Drop for Goxlr {
-    fn drop(&mut self) {
-        if self.folder.as_os_str().is_empty() {
-            return;
-        }
-        self.follow_lights();
-        if let Some(kept) = self.clocks.kept(time_of_day())
-            && let Err(e) = settings::save(&self.folder.join(LIGHTS), &kept)
-        {
-            tracing::warn!(error = %e, "cannot save where the GoXLR lights are");
-        }
     }
 }
 

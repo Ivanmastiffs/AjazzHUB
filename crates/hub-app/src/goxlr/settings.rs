@@ -336,7 +336,6 @@ fn plain(mixer: &mut Mixer, settings: &Value) {
         modifiers: [1, 2].map(|n| read.byte(&format!("{at}/mod{n}"))),
         waterfall: named(&WATERFALLS, read.text(&format!("{at}/waterfall_direction")))
             .unwrap_or_default(),
-        still: false,
     };
 }
 

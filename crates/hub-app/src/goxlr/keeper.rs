@@ -4,14 +4,10 @@
 //! file exists from then on), and never while another program drives it:
 //! when GoXLR Utility starts, the board is left to it at once.
 
-use super::pace::{self, Pace};
 use super::profiles::{Kind, Names, Profiles};
-use super::sound::{self, Levels};
 use super::{settings, utility};
 use eframe::egui;
-use hub_goxlr::lights::{AnimationMode, Hold};
 use hub_goxlr::mixer::Mixer;
-use hub_goxlr::protocol::Channel;
 use hub_goxlr::{Program, Session};
 use hub_i18n::tr;
 use serde_json::Value;
@@ -26,18 +22,12 @@ use std::time::{Duration, Instant};
 /// on a page can be: with a page open, and otherwise.
 const WAIT_OPEN: Duration = Duration::from_millis(30);
 const WAIT_IDLE: Duration = Duration::from_millis(100);
-/// How often the microphone's level is asked, if it shows on the page.
-const LISTEN: Duration = Duration::from_millis(50);
-/// The peak of an output that is playing.
-const HEARD: f32 = 0.01;
 /// How often the other programs are looked for while the board is ours.
 const GUARD: Duration = Duration::from_millis(500);
 /// How often the board is looked for while it is not.
 const LOOK: Duration = Duration::from_secs(3);
 /// A fader being moved is saved once, when it stops.
 const SAVE_AFTER: Duration = Duration::from_secs(1);
-/// What the board takes to show the lights it is then stopped with.
-const READY: Duration = Duration::from_millis(100);
 /// Time given to GoXLR Utility to close.
 const CLOSING: Duration = Duration::from_secs(15);
 
@@ -51,8 +41,6 @@ pub enum Request {
     },
     /// The user wants the board driven from here.
     TakeOver,
-    /// The animation of the lights stops where it is, or goes on.
-    Hold(bool),
 }
 
 /// What is done with a profile.
@@ -97,17 +85,12 @@ pub enum Reply {
     AskPhantom(String),
     /// Changes taken by the board.
     Applied,
-    /// The animation, stopped, has just gone on.
-    Going,
     Failed(String),
 }
 
 pub struct Worker {
     tx: Option<Sender<Request>>,
     pub rx: Receiver<Reply>,
-    pub levels: Levels,
-    /// The time of the board's lights.
-    pub pace: Pace,
     open: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
@@ -117,15 +100,7 @@ impl Worker {
         let (tx, requests) = channel();
         let (replies, rx) = channel();
         let open = Arc::new(AtomicBool::new(false));
-        let levels = Levels::default();
-        let listen = Arc::new(AtomicBool::new(false));
-        let outputs = (levels.clone(), Arc::downgrade(&listen));
-        let pace = Pace::default();
-        std::thread::spawn(move || sound::follow(outputs.0, outputs.1));
         let keeper = Keeper {
-            levels: levels.clone(),
-            pace: pace.clone(),
-            listen,
             requests,
             replies,
             open: open.clone(),
@@ -138,15 +113,12 @@ impl Worker {
             seq: 0,
             shown: Board::Absent,
             unsaved: None,
-            going: false,
             failure: None,
         };
         let thread = std::thread::spawn(move || keeper.run());
         Self {
             tx: Some(tx),
             rx,
-            levels,
-            pace,
             open,
             thread: Some(thread),
         }
@@ -158,8 +130,6 @@ impl Worker {
         Self {
             tx: None,
             rx: channel().1,
-            levels: Levels::default(),
-            pace: Pace::default(),
             open: Arc::default(),
             thread: None,
         }
@@ -195,10 +165,6 @@ impl Drop for Worker {
 struct Closed;
 
 struct Keeper {
-    levels: Levels,
-    pace: Pace,
-    /// The sound is followed: a page shows it, or it slows the lights.
-    listen: Arc<AtomicBool>,
     requests: Receiver<Request>,
     replies: Sender<Reply>,
     open: Arc<AtomicBool>,
@@ -214,8 +180,6 @@ struct Keeper {
     seq: u64,
     shown: Board,
     unsaved: Option<Instant>,
-    /// The animation was asked to go on.
-    going: bool,
     /// The last failure told: one that goes on is told once.
     failure: Option<String>,
 }
@@ -224,8 +188,6 @@ impl Keeper {
     fn run(mut self) {
         while let Ok(session) = self.wait_board() {
             let done = self.drive(session);
-            self.listen.store(false, Ordering::Relaxed);
-            self.pace.set(1.0);
             self.save();
             if done.is_err() {
                 return;
@@ -253,7 +215,6 @@ impl Keeper {
                 }
                 // For a board that has just gone.
                 Ok(Request::Set { seq, .. } | Request::Profile { seq, .. }) => self.seq = seq,
-                Ok(Request::Hold(_)) => {}
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return Err(Closed),
             }
@@ -353,21 +314,11 @@ impl Keeper {
         };
         self.show(ours)?;
         let mut guard = Instant::now();
-        let mut listened = Instant::now();
         loop {
-            let changed = self.take_changes(&mut mixer);
-            if changed.is_err() && mixer.hold != Hold::No {
-                // The board must not stay so with the app closed.
-                mixer.hold = Hold::No;
-                let _ = session.apply(&mut mixer);
-            }
-            let changed = changed?;
-            let animated = mixer.lights.animation.mode != AnimationMode::None;
-            let awake = animated || self.open.load(Ordering::Relaxed);
-            self.listen.store(awake, Ordering::Relaxed);
-            let wait = if changed || self.going || mixer.hold == Hold::Ready {
+            let changed = self.take_changes(&mut mixer)?;
+            let wait = if changed {
                 Duration::ZERO
-            } else if awake {
+            } else if self.open.load(Ordering::Relaxed) {
                 WAIT_OPEN
             } else {
                 WAIT_IDLE
@@ -375,31 +326,6 @@ impl Keeper {
             if let Err(e) = session.follow(&mut mixer, wait) {
                 self.fail(e.to_string());
                 return Ok(());
-            }
-            if std::mem::take(&mut self.going) {
-                self.replies.send(Reply::Going).map_err(|_| Closed)?;
-                self.ctx.request_repaint();
-            }
-            if mixer.hold == Hold::Ready {
-                std::thread::sleep(READY);
-                mixer.hold = Hold::Still;
-                continue;
-            }
-            let on_fader = mixer.faders().iter().any(|f| f.channel == Channel::Mic);
-            if (on_fader || animated) && awake && listened.elapsed() > LISTEN {
-                listened = Instant::now();
-                match session.mic_level() {
-                    Ok(level) => {
-                        self.levels.set(Channel::Mic, 10f32.powf(level / 20.0));
-                        let outputs = sound::OUTPUTS.map(|c| self.levels.get(c));
-                        let playing = outputs.iter().filter(|peak| **peak > HEARD).count();
-                        self.pace.set(pace::speed(level, playing));
-                    }
-                    Err(e) => {
-                        self.fail(e.to_string());
-                        return Ok(());
-                    }
-                }
             }
             let moved = self
                 .settings
@@ -497,11 +423,6 @@ impl Keeper {
                     changed |= self.profile(mixer, kind, action);
                 }
                 Ok(Request::TakeOver) => {}
-                Ok(Request::Hold(true)) => mixer.hold = Hold::Ready,
-                Ok(Request::Hold(false)) => {
-                    mixer.hold = Hold::No;
-                    self.going = true;
-                }
                 Err(TryRecvError::Empty) => return Ok(changed),
                 Err(TryRecvError::Disconnected) => {
                     // A last change made while closing.

@@ -3,7 +3,7 @@
 //! which is as large as there and shrinks where there is no room.
 
 use super::lighting::{direction, on_wheel, place_on_wheel, typed};
-use super::pages::parse_colour;
+use super::pages::{parse_colour, percent, volume};
 use crate::theme::{self, Palette, palette};
 use eframe::egui::{
     self, Align2, Color32, CornerRadius, CursorIcon, Pos2, Rect, Response, Sense, Shape, Stroke,
@@ -20,6 +20,8 @@ pub const BETWEEN: f32 = 14.0;
 pub const COLUMN: f32 = 200.0;
 pub const WIDE: f32 = 280.0;
 pub const SLIDERS: f32 = 184.0;
+/// A volume of the mixer.
+pub const VOLUME: f32 = 92.0;
 const HEAD: f32 = 49.0;
 const TOP: f32 = 83.0;
 const BOTTOM: f32 = 269.0;
@@ -284,34 +286,9 @@ impl<'a> Sheet<'a> {
         self.ui.painter().rect_filled(band, 0.0, self.p.raised);
         let swatch = self.rect(x, bar, HEIGHT, HEIGHT);
         self.ui.painter().rect_filled(swatch, 0.0, own);
-        // While it is being typed, the text is the user's.
-        let field = self.ui.scope_id().with(("hex", id));
-        let mut text = self
-            .ui
-            .data(|d| d.get_temp::<String>(field))
-            .unwrap_or_else(|| format!("#{hex}"));
-        let edit = egui::TextEdit::singleline(&mut text)
-            .id(field.with("edit"))
-            .char_limit(7)
-            .font(theme::league(TEXT * self.scale))
-            .text_color(self.p.accent)
-            .align(Align2::CENTER_CENTER)
-            .margin(egui::Margin::ZERO)
-            .frame(egui::Frame::NONE);
         let room = self.rect(x + width / 2.0 - 40.0, bar + 4.0, 80.0, HEIGHT - 8.0);
-        // Not `put`, which would move what comes after the sheet.
-        let layout = egui::Layout::centered_and_justified(egui::Direction::TopDown);
-        let place = egui::UiBuilder::new().max_rect(room).layout(layout);
-        let mut inside = self.ui.new_child(place);
-        inside.spacing_mut().interact_size.y = 0.0;
-        let response = inside.add(edit);
-        if response.lost_focus() {
+        if let Some(text) = self.field(room, id, &format!("#{hex}"), 7) {
             new = typed(&text).filter(|t| t != hex).or(new.take());
-        }
-        if response.has_focus() {
-            self.ui.data_mut(|d| d.insert_temp(field, text));
-        } else {
-            self.ui.data_mut(|d| d.remove::<String>(field));
         }
         let cross = self.rect(x + width - HEIGHT, bar, HEIGHT, HEIGHT);
         let name = tr("Spegni questa luce", "Turn this light off");
@@ -334,6 +311,114 @@ impl<'a> Sheet<'a> {
             new = Some("000000".to_owned());
         }
         new.filter(|new| new != hex)
+    }
+
+    /// Something to type in that shows `shown`; the text, when it is done.
+    /// While it is being typed, the text is the user's.
+    fn field(&mut self, room: Rect, id: &str, shown: &str, limit: usize) -> Option<String> {
+        let field = self.ui.scope_id().with(("field", id));
+        let mut text = self
+            .ui
+            .data(|d| d.get_temp::<String>(field))
+            .unwrap_or_else(|| shown.to_owned());
+        let edit = egui::TextEdit::singleline(&mut text)
+            .id(field.with("edit"))
+            .char_limit(limit)
+            .font(theme::league(TEXT * self.scale))
+            .text_color(self.p.accent)
+            .align(Align2::CENTER_CENTER)
+            .margin(egui::Margin::ZERO)
+            .frame(egui::Frame::NONE);
+        // Not `put`, which would move what comes after the sheet.
+        let layout = egui::Layout::centered_and_justified(egui::Direction::TopDown);
+        let place = egui::UiBuilder::new().max_rect(room).layout(layout);
+        let mut inside = self.ui.new_child(place);
+        inside.spacing_mut().interact_size.y = 0.0;
+        let response = inside.add(edit);
+        let typed = response.lost_focus().then(|| text.clone());
+        if response.has_focus() {
+            self.ui.data_mut(|d| d.insert_temp(field, text));
+        } else {
+            self.ui.data_mut(|d| d.remove::<String>(field));
+        }
+        typed
+    }
+
+    /// A volume from 0 to 255, upright, with its name above and the
+    /// percentage below; the new one, if any.
+    pub fn volume(&mut self, x: f32, id: &str, name: &str, value: i64) -> Option<i64> {
+        const LINE: [f32; 2] = [HEAD + 38.0, 130.0];
+        const THUMB: f32 = 8.0;
+        const HEIGHT: f32 = 37.0;
+        /// Of the wheel of the mouse, as there.
+        const STEP: i64 = 10;
+        let body = self.rect(x, HEAD, VOLUME, BOTTOM - HEAD);
+        self.ui.painter().rect_filled(body, 0.0, self.p.surface);
+        let middle = x + VOLUME / 2.0;
+        self.centred(middle, HEAD + 19.0, name, self.p.text);
+
+        let line = self.rect(middle - 1.5, LINE[0], 3.0, LINE[1]);
+        let place = line.expand2(vec2(22.0, 0.0) * self.scale);
+        let thumb = THUMB * self.scale;
+        let (top, bottom) = (line.top() + thumb, line.bottom() - thumb);
+        let sense = Sense::click_and_drag();
+        let area = self.ui.scope_id().with(("volume", id));
+        let response = self
+            .ui
+            .interact(place, area, sense)
+            .on_hover_cursor(CursorIcon::PointingHand);
+        let mut new = value;
+        if let Some(pointer) = response.interact_pointer_pos() {
+            let up = (bottom - pointer.y) / (bottom - top);
+            new = (up.clamp(0.0, 1.0) * 255.0).round() as i64;
+        }
+        if self.ui.rect_contains_pointer(body) {
+            // The page stays where it is.
+            let turned = self.ui.input_mut(|i| {
+                i.smooth_scroll_delta = Vec2::ZERO;
+                let turn = |event: &egui::Event| match event {
+                    egui::Event::MouseWheel { delta, .. } if delta.y > 0.0 => 1,
+                    egui::Event::MouseWheel { delta, .. } if delta.y < 0.0 => -1,
+                    _ => 0,
+                };
+                i.events.iter().map(turn).sum::<i64>()
+            });
+            new = (new + STEP * turned).clamp(0, 255);
+        }
+        if response.has_focus() {
+            let arrows = egui::EventFilter {
+                vertical_arrows: true,
+                ..Default::default()
+            };
+            self.ui
+                .memory_mut(|m| m.set_focus_lock_filter(area, arrows));
+            let step = self.ui.input(|i| {
+                i64::from(i.key_pressed(egui::Key::ArrowUp))
+                    - i64::from(i.key_pressed(egui::Key::ArrowDown))
+            });
+            new = (new + step).clamp(0, 255);
+        }
+        let shown = percent(new);
+        response.widget_info(|| egui::WidgetInfo::slider(true, shown as f64, name));
+
+        let at = egui::lerp(bottom..=top, new as f32 / 255.0);
+        let painter = self.ui.painter();
+        painter.rect_filled(line, 1.5, self.p.hover);
+        let below = Rect::from_min_max(pos2(line.left(), at), line.max);
+        painter.rect_filled(below, 1.5, self.p.accent);
+        painter.circle_filled(pos2(line.center().x, at), thumb, self.p.accent);
+        self.focus(&response);
+
+        let band = self.rect(x, BOTTOM - HEIGHT, VOLUME, HEIGHT);
+        self.ui.painter().rect_filled(band, 0.0, self.p.raised);
+        let room = band.shrink2(vec2(10.0, 6.0) * self.scale);
+        if let Some(text) = self.field(room, id, &format!("{shown}%"), 4)
+            && let Ok(typed) = text.trim().trim_end_matches('%').trim().parse::<i64>()
+            && typed.clamp(0, 100) != shown
+        {
+            new = volume(typed);
+        }
+        (new != value).then_some(new)
     }
 
     fn paint_wheel(&self, centre: Pos2, radius: f32) {
@@ -461,6 +546,38 @@ impl<'a> Sheet<'a> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn the_wheel_works_all_over_a_volume() {
+        let ctx = egui::Context::default();
+        theme::install(&ctx);
+        let turn = |y: f32, delta: f32| {
+            let mut new = None;
+            let wheel = egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Line,
+                delta: vec2(0.0, delta),
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Wheel,
+                modifiers: egui::Modifiers::NONE,
+            };
+            let to = egui::Event::PointerMoved(pos2(VOLUME / 2.0, y));
+            for events in [vec![to.clone()], vec![to], vec![wheel]] {
+                let input = egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(VOLUME, 600.0))),
+                    events,
+                    ..Default::default()
+                };
+                let _ = ctx.run_ui(input, |ui| {
+                    new = Sheet::new(ui, vec2(VOLUME, PANEL_HEIGHT)).volume(0.0, "a", "A", 250);
+                });
+            }
+            new
+        };
+        // The slider, then the number.
+        for y in [150.0, BOTTOM - 15.0] {
+            assert_eq!((turn(y, 1.0), turn(y, -1.0)), (Some(255), Some(240)), "{y}");
+        }
+        assert_eq!(turn(500.0, 1.0), None);
+    }
     #[test]
     fn every_item_of_a_list_is_in_sight() {
         for (count, titled) in [(2, true), (3, true), (4, false), (5, true)] {
