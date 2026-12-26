@@ -143,6 +143,35 @@ pub fn last_page_photo(ctx: &egui::Context) -> Option<Rect> {
         .map(|(rect, _)| rect)
 }
 
+/// A PNG whose background is already transparent, decoded once and cached
+/// under `name`.
+pub fn transparent_texture(ctx: &egui::Context, name: &'static str, png: &[u8]) -> Option<Cutout> {
+    let id = Id::unique(("transparent-photo", name));
+    if let Some(cached) = ctx.data(|d| d.get_temp::<Option<Cutout>>(id)) {
+        return cached;
+    }
+    let picture = image::load_from_memory_with_format(png, ImageFormat::Png)
+        .inspect_err(|e| tracing::warn!(error = %e, name, "cannot decode the picture"))
+        .ok()
+        .map(|img| Cutout {
+            texture: mipmapped(ctx, name, &img.to_rgba8()),
+            origin: [0, 0],
+        });
+    ctx.data_mut(|d| d.insert_temp(id, picture.clone()));
+    picture
+}
+
+/// A texture that stays sharp when drawn smaller than its pixels.
+pub fn mipmapped(ctx: &egui::Context, name: &str, image: &RgbaImage) -> TextureHandle {
+    let size = [image.width() as usize, image.height() as usize];
+    let image = egui::ColorImage::from_rgba_unmultiplied(size, image.as_raw());
+    let options = TextureOptions {
+        mipmap_mode: Some(TextureFilter::Linear),
+        ..TextureOptions::LINEAR
+    };
+    ctx.load_texture(name, image, options)
+}
+
 pub fn cutout_texture(ctx: &egui::Context, photo: &PhotoAsset) -> Option<Cutout> {
     let id = Id::unique(("official-photo-cutout", photo.id, color_id(photo)));
     if let Some(cached) = ctx.data(|d| d.get_temp::<Option<Cutout>>(id)) {

@@ -40,6 +40,9 @@ pub fn set_color(model: Model, color: &str) {
     if model == Model::GoxlrMini {
         profile::set_color(&crate::goxlr::PHOTO, color);
     }
+    if model == Model::G435 {
+        profile::set_color(&crate::headset::PHOTO, color);
+    }
 }
 
 pub fn profiles() -> [&'static DeviceProfile; 3] {
@@ -58,14 +61,18 @@ pub fn photo_of(model: Model) -> &'static PhotoAsset {
         Model::Aj179Pro => &aj179_pro::PROFILE.photo,
         Model::Ak33Rgb => &ak33_rgb::PROFILE.photo,
         Model::GoxlrMini => &crate::goxlr::PHOTO,
+        Model::G435 => &crate::headset::PHOTO,
+        Model::StreamDeckMini => &crate::streamdeck::PHOTO,
     }
 }
 
 /// The same, cut out.
 pub fn cutout_of(ctx: &egui::Context, model: Model) -> Option<photo_view::Cutout> {
     match model {
-        // Its background is already transparent.
+        // Their background is already transparent.
         Model::GoxlrMini => crate::goxlr::picture(ctx),
+        Model::G435 => crate::headset::picture(ctx),
+        Model::StreamDeckMini => crate::streamdeck::picture(ctx),
         _ => photo_view::cutout_texture(ctx, photo_of(model)),
     }
 }
