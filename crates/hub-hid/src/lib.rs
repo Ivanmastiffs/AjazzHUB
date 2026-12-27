@@ -165,6 +165,20 @@ pub fn paired_ble_hid_devices() -> Vec<PairedBleDevice> {
     }
 }
 
+/// Battery level Windows keeps for the Bluetooth device whose name contains
+/// `name`, if it has one. No radio traffic is involved.
+pub fn bluetooth_battery(name: &str) -> Option<u8> {
+    #[cfg(windows)]
+    {
+        pnp::bluetooth_battery(name)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = name;
+        None
+    }
+}
+
 /// Parses `BTHLEDEVICE\{00001812-...}_DEV_VID&010C45_PID&FEFE_REV&0138_<address>\...`
 /// (HID-over-GATT service node) into `(vid, pid, rev)`.
 pub fn parse_ble_service_id(instance_id: &str) -> Option<(u16, u16, u16)> {
@@ -314,6 +328,46 @@ impl FeatureChannel {
             self.handle
                 .set_feature(&mut report)
                 .map_err(FeatureError::Os)
+        }
+        #[cfg(not(windows))]
+        {
+            Err(FeatureError::Unsupported)
+        }
+    }
+
+    /// Sends one feature report given with its report ID first; the rest of
+    /// it is zero.
+    pub fn set_numbered(&mut self, bytes: &[u8]) -> Result<(), FeatureError> {
+        if bytes.len() > self.report_len {
+            return Err(FeatureError::Length {
+                got: bytes.len(),
+                report_len: self.report_len,
+            });
+        }
+        let mut report = vec![0u8; self.report_len];
+        report[..bytes.len()].copy_from_slice(bytes);
+        #[cfg(windows)]
+        {
+            self.handle
+                .set_feature(&mut report)
+                .map_err(FeatureError::Os)
+        }
+        #[cfg(not(windows))]
+        {
+            Err(FeatureError::Unsupported)
+        }
+    }
+
+    /// Reads the feature report `id` whole, its ID first.
+    pub fn get_numbered(&mut self, id: u8) -> Result<Vec<u8>, FeatureError> {
+        let mut report = vec![0u8; self.report_len];
+        report[0] = id;
+        #[cfg(windows)]
+        {
+            self.handle
+                .get_feature(&mut report)
+                .map_err(FeatureError::Os)?;
+            Ok(report)
         }
         #[cfg(not(windows))]
         {

@@ -213,6 +213,8 @@ const COLOR_EN: &[(&str, &str)] = &[
     ("Arancione", "Orange"),
     ("Viola", "Purple"),
     ("Nero e grigio", "Black and grey"),
+    ("Blu e lampone", "Blue and raspberry"),
+    ("Bianco e lilla", "White and lilac"),
 ];
 
 impl ColorVariant {
@@ -237,9 +239,15 @@ pub fn set_color(photo: &PhotoAsset, color: &str) {
 }
 
 impl PhotoAsset {
-    /// How it leans on the home screen: only a mouse is not a rectangle.
+    /// How it leans on the home screen: a mouse and a headset are not
+    /// rectangles.
     pub fn body(&self) -> crate::tilt::Body {
-        if self.body_radius.is_some() {
+        if self.id == crate::headset::PHOTO.id {
+            crate::tilt::Body::Headset
+        } else if self.body_radius.is_some()
+            || hub_device::streamdeck::Kind::with_id(self.id).is_some()
+        {
+            // Flat: what is drawn on its keys leans as they do.
             crate::tilt::Body::Slab
         } else {
             crate::tilt::Body::Rounded

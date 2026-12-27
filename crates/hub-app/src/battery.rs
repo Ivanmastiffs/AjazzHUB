@@ -155,7 +155,12 @@ impl Alerts {
 
     /// Checks a new snapshot and shows the notifications due.
     pub fn check(&mut self, snapshot: &Snapshot, icon: &Path) {
-        for (title, message) in self.due(&states(snapshot)) {
+        self.show(&states(snapshot), icon);
+    }
+
+    /// The same for devices known otherwise.
+    pub fn show(&mut self, devices: &[(String, State)], icon: &Path) {
+        for (title, message) in self.due(devices) {
             tracing::info!(%title, %message, "battery notification");
             let toast = tauri_winrt_notification::Toast::new(hub_core::APP_ID)
                 .title(&title)

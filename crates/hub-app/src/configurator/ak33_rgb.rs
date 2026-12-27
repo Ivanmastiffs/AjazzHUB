@@ -1,8 +1,10 @@
-//! AJAZZ AK33 RGB (82 keys, ANSI), on a drawing of it in each colour, on white.
+//! AJAZZ AK33 RGB (82 keys, ANSI), on a picture of it in each colour, on white.
 //!
 //! The picture in the original "AJAZZ AK33 RGB Keyboard Driver"
 //! (`main_normal.jpg`, kept for reference) shows a version with a double-width
-//! Esc and Delete, no Fn and other legends. The drawings follow a photo of a
+//! Esc and Delete, no Fn and other legends. The black one is a product photo
+//! with its lights taken out and the legends drawn again; the white one is a
+//! drawing. Both follow a photo of a
 //! real 82-key one: Esc and Del one and a half keys wide with F1 to Fn between
 //! them (F1 above Q), and the legends printed on its keys.
 //!
@@ -127,8 +129,8 @@ fn px(x0: f32, y0: f32, x1: f32, y1: f32) -> NormRect {
 /// The case in both pictures, pixels.
 const BODY: [u32; 4] = [28, 28, 1592, 632];
 
-/// Each was drawn after a photo of a real one with a cable: same layout, some
-/// legends differ. Only the black one was tested with this software.
+/// Both have the layout of a real one with a cable; some legends differ. Only
+/// the black one was tested with this software.
 static COLORS: [ColorVariant; 2] = [
     ColorVariant {
         id: "black",

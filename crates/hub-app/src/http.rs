@@ -1,5 +1,5 @@
 //! HTTPS requests through Windows itself (WinHTTP): its certificates and its
-//! proxy settings, no library of our own. Used only by [`crate::updates`].
+//! proxy settings, no library of our own.
 
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::Networking::WinHttp::*;
