@@ -184,7 +184,7 @@ impl Page {
         Page::Profiles,
     ];
 
-    /// The pages of the Stream Deck Mini.
+    /// The pages of the Stream Deck.
     const STREAMDECK: [Page; 4] = [
         Page::Configurator,
         Page::Plugins,
@@ -201,7 +201,7 @@ impl Page {
             Model::GoxlrMini => &Self::GOXLR,
             // Volumes and battery, on one page.
             Model::G435 => &[Page::Configurator],
-            Model::StreamDeckMini => &Self::STREAMDECK,
+            Model::StreamDeck => &Self::STREAMDECK,
         }
     }
 
@@ -256,7 +256,7 @@ impl Page {
             Page::Launcher => Icon::Devices,
             Page::Configurator if model == Model::Aj179Pro => Icon::Mouse,
             Page::Configurator if matches!(model, Model::GoxlrMini | Model::G435) => Icon::Sliders,
-            Page::Configurator if model == Model::StreamDeckMini => Icon::Grid,
+            Page::Configurator if model == Model::StreamDeck => Icon::Grid,
             Page::Configurator => Icon::Keyboard,
             Page::Microphone => Icon::Pulse,
             Page::Routing => Icon::Grid,
@@ -274,7 +274,7 @@ impl Page {
         match self {
             Page::Configurator if model == Model::GoxlrMini => "Mixer",
             Page::Configurator if model == Model::G435 => "Audio",
-            Page::Configurator if model == Model::StreamDeckMini => tr("Tasti", "Keys"),
+            Page::Configurator if model == Model::StreamDeck => tr("Tasti", "Keys"),
             _ => self.label(),
         }
     }
@@ -628,7 +628,7 @@ impl HubApp {
         match self.focused {
             Model::GoxlrMini => self.goxlr.present(),
             Model::G435 => self.headset.present(),
-            Model::StreamDeckMini => self.streamdeck.present(),
+            Model::StreamDeck => self.streamdeck.present(),
             model => launcher::model_present(self.devices.snapshot(), model),
         }
     }
@@ -639,9 +639,9 @@ impl HubApp {
             let link = hub_device::Connection::UsbCable;
             return Some(format!("{} · {link}", Model::GoxlrMini.name()));
         }
-        if self.focused == Model::StreamDeckMini && self.streamdeck.present() {
+        if self.focused == Model::StreamDeck && self.streamdeck.present() {
             let link = hub_device::Connection::UsbCable;
-            return Some(format!("{} · {link}", Model::StreamDeckMini.name()));
+            return Some(format!("{} · {link}", streamdeck::title()));
         }
         if self.focused == Model::G435
             && let Some(link) = self.headset.connection()
@@ -1345,7 +1345,7 @@ impl eframe::App for HubApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         if self.to_plugins && self.streamdeck.present() {
             self.to_plugins = false;
-            let deck = Model::StreamDeckMini;
+            let deck = Model::StreamDeck;
             self.launcher.focus_on(self.devices.snapshot(), deck);
             self.focused = deck;
             self.page = Page::Plugins;
@@ -1543,7 +1543,7 @@ impl eframe::App for HubApp {
             Model::Aj179Pro => self.mouse.blocked(self.devices.snapshot()),
             Model::Ak33Rgb => self.ak33.blocked(self.devices.snapshot()),
             // Their pages close when they leave.
-            Model::GoxlrMini | Model::G435 | Model::StreamDeckMini => None,
+            Model::GoxlrMini | Model::G435 | Model::StreamDeck => None,
             Model::Ak820Pro => {
                 devices::unavailable(self.devices.snapshot(), devices::Needs::Channel)
                     .map(str::to_owned)
@@ -1655,7 +1655,7 @@ impl HubApp {
         let others: &[Model] = match self.focused {
             Model::Aj179Pro => &[Model::Ak820Pro, Model::Ak33Rgb],
             Model::Ak820Pro | Model::Ak33Rgb => &[Model::Aj179Pro],
-            Model::GoxlrMini | Model::G435 | Model::StreamDeckMini => return,
+            Model::GoxlrMini | Model::G435 | Model::StreamDeck => return,
         };
         let snapshot = self.devices.snapshot();
         let present = |model: &&Model| launcher::model_present(snapshot, **model);
@@ -1767,7 +1767,7 @@ impl HubApp {
             self.headset.page_ui(ui);
             return;
         }
-        if self.focused == Model::StreamDeckMini
+        if self.focused == Model::StreamDeck
             && let Some(page) = self.page.streamdeck_page()
         {
             if page == streamdeck::Page::Keys {
@@ -2056,7 +2056,7 @@ impl HubApp {
             self.goxlr.paint(&over, rect, straight, false);
         }
         // So do the keys of the Stream Deck, which its page shows too.
-        if self.focused == Model::StreamDeckMini
+        if self.focused == Model::StreamDeck
             && let Some(keys) = self.streamdeck.shown()
         {
             keys.paint(&painter, rect, tilt);

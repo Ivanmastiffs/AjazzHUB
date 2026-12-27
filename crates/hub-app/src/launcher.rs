@@ -113,7 +113,7 @@ fn family(model: Model) -> Family {
     match model {
         Model::Ak820Pro | Model::Ak33Rgb => Family::Keyboard,
         Model::Aj179Pro => Family::Mouse,
-        Model::GoxlrMini | Model::G435 | Model::StreamDeckMini => Family::Other,
+        Model::GoxlrMini | Model::G435 | Model::StreamDeck => Family::Other,
     }
 }
 
@@ -303,14 +303,14 @@ fn goxlr_entry() -> Entry {
     }
 }
 
-/// The Stream Deck Mini, looked for by its own module.
+/// The Stream Deck, looked for by its own module.
 fn streamdeck_entry() -> Entry {
     Entry {
-        title: Model::StreamDeckMini.name().to_owned(),
+        title: crate::streamdeck::title(),
         connection: Connection::UsbCable.to_string(),
         link: Connection::UsbCable,
         battery: None,
-        model: Some(Model::StreamDeckMini),
+        model: Some(Model::StreamDeck),
         profile: None,
         coming: false,
     }
@@ -441,7 +441,7 @@ impl Launcher {
         // A GoXLR Mini may be there too (it is not in the snapshot).
         goxlr: &Goxlr,
         headset: &Headset,
-        // The keys of a Stream Deck Mini, if one is there.
+        // The keys of a Stream Deck, if one is there.
         streamdeck: Option<&crate::streamdeck::Shown>,
         screen: photo_view::Screen,
     ) -> Option<Action> {
@@ -912,7 +912,7 @@ fn device(
     // gets a name as large as the others.
     // The longest would be cut: the headset's in a narrow window, the Stream
     // Deck's in any.
-    let long = matches!(entry.model, Some(Model::G435 | Model::StreamDeckMini));
+    let long = matches!(entry.model, Some(Model::G435 | Model::StreamDeck));
     let widest = if spot.fit_name || long {
         // A capital is about 0.66 of its size wide.
         cell.width() * 0.94 / (0.66 * entry.backdrop_name().chars().count().max(1) as f32)
@@ -1002,7 +1002,7 @@ fn device(
                 // Dimmed, not see-through: only the carousel fade is alpha.
                 Color32::from_gray((255.0 * presence) as u8).gamma_multiply(opacity),
             );
-            if entry.model == Some(Model::StreamDeckMini)
+            if entry.model == Some(Model::StreamDeck)
                 && let Some(keys) = streamdeck
             {
                 let mut faded = photo.clone();
@@ -1085,7 +1085,7 @@ fn device(
             .filter(|_| {
                 !entry.coming
                     && !entry.cable_only()
-                    && !matches!(entry.model, Some(Model::GoxlrMini | Model::StreamDeckMini))
+                    && !matches!(entry.model, Some(Model::GoxlrMini | Model::StreamDeck))
             })
             .map(|s| {
                 let color = match s {
