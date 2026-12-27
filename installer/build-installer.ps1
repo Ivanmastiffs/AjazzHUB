@@ -3,9 +3,7 @@
 #
 #   powershell -ExecutionPolicy Bypass -File installer\build-installer.ps1
 #
-# Output: target\installer\Cygnus-Setup-<version>.exe, and the same file as
-# AJAZZ-HUB-Setup-<version>.exe: versions up to 1.0.9 update only from that
-# name. A release needs both.
+# Output: target\installer\Cygnus-Setup-<version>.exe
 #
 # Layout of the setup file (read by src/setup/install.rs): the setup
 # program, the app as raw deflate, the app's size and the compressed size
@@ -22,7 +20,6 @@ Set-Location $root
 $version = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
 $out = Join-Path $root 'target\installer'
 $setup = Join-Path $out "Cygnus-Setup-$version.exe"
-$oldName = Join-Path $out "AJAZZ-HUB-Setup-$version.exe"
 
 Write-Host "Build Cygnus $version..."
 $env:RUSTFLAGS = '-C target-feature=+crt-static'
@@ -52,6 +49,5 @@ try {
 finally {
     $file.Dispose()
 }
-Copy-Item $setup $oldName -Force
 $size = (Get-Item $setup).Length / 1MB
 Write-Host ("Pronto: {0} ({1:N1} MB)" -f $setup, $size)

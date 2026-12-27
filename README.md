@@ -82,8 +82,6 @@ Windows SmartScreen may warn you because the installer is not code-signed: click
 
 Cygnus then updates itself. If you have AJAZZ HUB, there is no need to uninstall it: the installer replaces it and keeps your settings.
 
-The file called AJAZZ-HUB-Setup is the same installer under the old name: you do not need it.
-
 ## Building from source
 
 Requirements: Windows 10/11 and Rust **1.95** or newer.
