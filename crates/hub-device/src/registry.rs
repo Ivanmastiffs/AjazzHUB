@@ -33,9 +33,9 @@ pub enum Model {
     /// Logitech headset, found among the audio devices of Windows
     /// (`hub-app`'s `headset` module): no rule here recognises it.
     G435,
-    /// Elgato's six keys with a screen each, looked after by `hub-app`'s
-    /// `streamdeck` module: no rule here recognises it.
-    StreamDeckMini,
+    /// Elgato's keys with a screen each, in all their models, looked after
+    /// by `hub-app`'s `streamdeck` module: no rule here recognises it.
+    StreamDeck,
 }
 
 impl Model {
@@ -46,7 +46,7 @@ impl Model {
             Model::Ak33Rgb => "AJAZZ AK33 RGB",
             Model::GoxlrMini => "GoXLR Mini",
             Model::G435 => "Logitech G435",
-            Model::StreamDeckMini => "Elgato Stream Deck Mini",
+            Model::StreamDeck => "Elgato Stream Deck",
         }
     }
 }
