@@ -10,7 +10,7 @@ Today it supports devices from **AJAZZ, TC-Helicon, Logitech and Elgato**. The l
 > Their names, product names and product photographs belong to their respective owners.
 > See [Trademarks and images](#trademarks-and-images).
 
-Cygnus was called **AJAZZ HUB** up to version 1.0.9. Installed copies update to the new name on their own, and your settings and profiles are kept.
+Cygnus was called **AJAZZ HUB** up to version 1.0.9. Those copies cannot update from inside the app any more: [download Cygnus](#download) and run it once. Your settings and profiles are kept.
 
 [Italiano](#italiano)
 
@@ -80,9 +80,9 @@ Download **Cygnus-Setup** from the [Releases](../../releases) page and run it. T
 
 Windows SmartScreen may warn you because the installer is not code-signed: click *More info → Run anyway*.
 
-Cygnus then updates itself. Only version 1.0.0 cannot: install the latest setup once by hand, and your settings are kept.
+Cygnus then updates itself. If you have AJAZZ HUB, there is no need to uninstall it: the installer replaces it and keeps your settings.
 
-From version 1.1.0, each release also has a file called AJAZZ-HUB-Setup. It is the same installer, there for the automatic update of versions up to 1.0.9.
+The file called AJAZZ-HUB-Setup is the same installer under the old name: you do not need it.
 
 ## Building from source
 
@@ -160,7 +160,7 @@ Ogni produttore vuole il proprio programma sempre aperto. **Cygnus** vuole esser
 
 Oggi supporta periferiche **AJAZZ, TC-Helicon, Logitech ed Elgato**, e l'elenco cresce a ogni versione.
 
-Fino alla versione 1.0.9 Cygnus si chiamava **AJAZZ HUB**. Le copie installate passano da sole al nuovo nome con l'aggiornamento, e impostazioni e profili restano.
+Fino alla versione 1.0.9 Cygnus si chiamava **AJAZZ HUB**. Quelle copie non si aggiornano più dall'app: [scarica Cygnus](#come-si-installa) e aprilo una volta. Impostazioni e profili restano.
 
 ### Perché l'ho fatta
 

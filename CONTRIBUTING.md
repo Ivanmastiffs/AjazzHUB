@@ -37,7 +37,7 @@ Merged changes reach users only with a new release:
 
 1. Raise `version` in `Cargo.toml`.
 2. Run `installer\build-installer.ps1`.
-3. Publish a GitHub release tagged `v<version>` with both setups attached: `Cygnus-Setup-<version>.exe` and `AJAZZ-HUB-Setup-<version>.exe`. They are the same file: versions up to 1.0.9, when the app was called AJAZZ HUB, update only from the second. Keep the tag and both names exactly like this: the app looks for them.
+3. Publish a GitHub release tagged `v<version>` with `Cygnus-Setup-<version>.exe` attached. Keep the tag and the name exactly like this: the app looks for them, in this repository only. If the repository is ever renamed again, installed copies stop updating.
 
 ## Reporting a bug or requesting a device
 
