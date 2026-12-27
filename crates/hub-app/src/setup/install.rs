@@ -358,11 +358,25 @@ fn install_steps(image: &Image, options: Options, shared: &Shared) -> Result<(),
 /// process has ended, and starts it again. Asked by the app itself: folder,
 /// shortcuts, settings and start with Windows stay as they are. When it
 /// fails the previous version is put back and started.
+///
+/// Without an app in `dir` it was asked by a copy that was never installed:
+/// the app is installed there, and the setup's window opens if that fails.
 pub fn update(dir: &Path, app: u32) {
+    wait_for_exit(app);
     if !dir.join(APP_EXE).exists() {
+        let options = Options {
+            desktop_shortcut: false,
+            dest: dir.to_path_buf(),
+            language: crate::app_language(),
+        };
+        let done = Image::read().and_then(|i| install_steps(&i, options, &Shared::default()));
+        if done.is_ok() {
+            launch_app(dir);
+        } else if let Ok(setup) = std::env::current_exe() {
+            let _ = Command::new(setup).spawn();
+        }
         return;
     }
-    wait_for_exit(app);
     let argument = match update_files(dir) {
         Ok(size) => {
             if previous_location().is_some_and(|p| p == dir) {

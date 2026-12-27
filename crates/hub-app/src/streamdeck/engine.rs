@@ -943,6 +943,7 @@ impl Work {
                     Ok(Event::Press(slot, down)) => self.touch(slot, down),
                     Ok(Event::Lost) => {
                         self.deck = None;
+                        self.let_go();
                         look_at = Some(Instant::now() + Duration::from_millis(500));
                     }
                     // Windows says it once for each part of a device.
@@ -985,8 +986,22 @@ impl Work {
         if let Some(open) = &mut self.deck {
             let _ = open.deck.show_logo();
         }
+        self.let_go();
         self.hands.shared.players.stop_all();
         self.save(true);
+    }
+
+    /// The device went with keys held down, and nobody will tell of their
+    /// release: a shortcut must not stay pressed in Windows.
+    fn let_go(&mut self) {
+        for (_, down) in self.down.drain() {
+            match &down.key.action {
+                Action::Hotkey { keys } if keys.len() == 1 => pc::shortcut(keys[0], false),
+                Action::Plugin(p) => self.hands.plugin_key(p.id, false),
+                _ => {}
+            }
+        }
+        self.hands.shared.lock().pressed = [false; MOST_SLOTS];
     }
 
     /// Takes the device, or lets it go.
@@ -1007,9 +1022,11 @@ impl Work {
         };
         if link != Link::Ours
             && let Some(mut open) = self.deck.take()
-            && link == Link::Off
         {
-            let _ = open.deck.show_logo();
+            self.let_go();
+            if link == Link::Off {
+                let _ = open.deck.show_logo();
+            }
         }
         let mut state = self.hands.shared.lock();
         if state.link != link {
@@ -1027,6 +1044,7 @@ impl Work {
         if self.hands.shared.lock().config.kind == kind {
             return;
         }
+        self.let_go();
         self.save(true);
         self.deck = None;
         let config = Config::load(&file_of(&self.file, kind), kind);
@@ -1041,7 +1059,6 @@ impl Work {
             state.timers.clear();
             tracing::info!(model = kind.name, "stream deck");
         }
-        self.down.clear();
         self.tapped.clear();
         self.made.clear();
         self.chosen = None;
@@ -1640,6 +1657,15 @@ mod tests {
             assert_eq!(message["payload"]["isInMultiAction"], true);
             assert_eq!(message["payload"]["userDesiredState"], 1);
         }
+        assert!(told.try_recv().is_err());
+
+        // Unplugged with the key held: it is released all the same, once.
+        work.touch(0, true);
+        assert_eq!(next()["event"], "keyDown");
+        work.let_go();
+        assert_eq!(next()["event"], "keyUp");
+        assert!(work.down.is_empty() && !hands.shared.lock().pressed[0]);
+        work.touch(0, false);
         assert!(told.try_recv().is_err());
     }
 

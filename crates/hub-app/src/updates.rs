@@ -29,7 +29,6 @@ use std::time::Duration;
 const LATEST_RELEASE: &str = "https://api.github.com/repos/Ivanmastiffs/AjazzHUB/releases/latest";
 /// Only files of the project's own releases are ever downloaded.
 const DOWNLOADS: &str = "https://github.com/Ivanmastiffs/AjazzHUB/releases/download/";
-const RELEASES_PAGE: &str = "https://github.com/Ivanmastiffs/AjazzHUB/releases/latest";
 /// Where the original mouse app asks for the firmware (`get_fw_version`,
 /// read in AJAZZ Driver (R) 3.2.20). The keyboard's original app has an
 /// empty update address: nothing to ask for it.
@@ -278,15 +277,9 @@ impl Updates {
         }
     }
 
-    /// Downloads and starts the setup. A copy that was not installed by the
-    /// setup (a build of the source) opens the releases page instead.
+    /// Downloads and starts the setup, whatever copy this is: see
+    /// [`folder_to_update`].
     fn install(&mut self, release: Release) {
-        if installed_dir().is_none() {
-            let _ = std::process::Command::new("explorer")
-                .arg(RELEASES_PAGE)
-                .spawn();
-            return;
-        }
         self.app = App::Downloading(release.clone(), 0.0);
         let (tx, ctx, dir) = (self.tx.clone(), self.ctx.clone(), self.dir.clone());
         std::thread::spawn(move || {
@@ -786,15 +779,49 @@ pub(crate) fn sha256(data: &[u8]) -> Result<String, String> {
     Ok(hash.iter().map(|b| format!("{b:02x}")).collect())
 }
 
-/// This program's folder, when the setup put it there.
+/// The folder the setup works on: this program's, when the setup put it
+/// there; for any other copy the one of the installed app or, without one,
+/// the usual folder, where the setup installs it.
+fn folder_to_update(own: &Path, installed: Option<PathBuf>, usual: PathBuf) -> PathBuf {
+    if own.join("uninstall.exe").exists() {
+        return own.to_path_buf();
+    }
+    installed
+        .filter(|dir| dir.join("ajazz-hub.exe").exists())
+        .unwrap_or(usual)
+}
+
+/// Where the setup wrote that it installed the app.
 fn installed_dir() -> Option<PathBuf> {
-    let dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
-    dir.join("uninstall.exe").exists().then_some(dir)
+    use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_SZ, RegGetValueW};
+    let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let key = wide(r"Software\Microsoft\Windows\CurrentVersion\Uninstall\AjazzHub");
+    let name = wide("InstallLocation");
+    let mut text = [0u16; 1024];
+    let mut size = size_of_val(&text) as u32;
+    // SAFETY: texts ending in zero, and a live buffer with its size in bytes.
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            key.as_ptr(),
+            name.as_ptr(),
+            RRF_RT_REG_SZ,
+            std::ptr::null_mut(),
+            text.as_mut_ptr().cast(),
+            &mut size,
+        )
+    };
+    let end = text.iter().position(|c| *c == 0)?;
+    (status == 0 && end > 0).then(|| String::from_utf16_lossy(&text[..end]).into())
 }
 
 fn start_setup(setup: &Path) -> Result<(), String> {
     const DETACHED_PROCESS: u32 = 0x0000_0008;
-    let dir = installed_dir().ok_or("not installed")?;
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let own = exe.parent().ok_or("no folder")?;
+    let local = std::env::var_os("LOCALAPPDATA").ok_or("LOCALAPPDATA")?;
+    let usual = Path::new(&local).join("Programs").join("AJAZZ HUB");
+    let dir = folder_to_update(own, installed_dir(), usual);
     std::process::Command::new(setup)
         .arg("--update")
         .arg(dir)
@@ -879,6 +906,23 @@ mod tests {
         })
         .to_string()
         .into_bytes()
+    }
+
+    #[test]
+    fn every_copy_has_a_folder_to_update() {
+        let root = std::env::temp_dir().join(format!("hub-update-{}", std::process::id()));
+        let [own, there, usual] = ["own", "there", "usual"].map(|n| root.join(n));
+        for dir in [&own, &there] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        let to = |installed| folder_to_update(&own, installed, usual.clone());
+        assert_eq!(to(None), usual);
+        assert_eq!(to(Some(there.clone())), usual, "it is not there any more");
+        std::fs::write(there.join("ajazz-hub.exe"), "").unwrap();
+        assert_eq!(to(Some(there.clone())), there);
+        std::fs::write(own.join("uninstall.exe"), "").unwrap();
+        assert_eq!(to(Some(there)), own);
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
