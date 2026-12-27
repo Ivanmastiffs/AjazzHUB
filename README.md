@@ -50,6 +50,7 @@ I'm sharing it so other AJAZZ owners can use it too and, with your help, add sup
 | TC-Helicon GoXLR Mini (audio mixer) | ✅ (new: mixer, lighting, routing, microphone and profiles, still being tested; the app downloads and installs the TC-Helicon driver when it is missing) | — | — |
 | Logitech G435 LIGHTSPEED (headset) | — | ✅ (new, still being tested: volumes, microphone test, battery) | battery and volumes; needs more testing |
 | Elgato Stream Deck Mini | ✅ (new, not tested on the real keys yet: keys, pages, folders, profiles, plugins) | — | — |
+| Elgato Stream Deck, MK.2, XL, Neo, +, + XL, Studio, Pedal and modules | to be tested: written from the documentation, never tried on a real one | — | — |
 
 Is your AJAZZ device missing? See [CONTRIBUTING.md](CONTRIBUTING.md). Adding a new device is the main way to help.
 
@@ -144,6 +145,6 @@ I prodotti AJAZZ mi sono sempre piaciuti: tastiere e mouse ben costruiti, belli 
 
 Dalla versione 1.0.7 l'app comanda anche il mixer **GoXLR Mini** di TC-Helicon: volumi, luci, instradamento, microfono e profili. È una parte nuova, ancora in fase di test. Se il driver TC-Helicon manca, l'app lo scarica e lo installa; Windows chiede il permesso.
 
-Con la 1.0.9 si aggiungono le cuffie **Logitech G435 LIGHTSPEED** (volumi, prova del microfono, batteria) e **Elgato Stream Deck Mini** (tasti, pagine, cartelle, profili e plugin). Sono parti nuove, ancora in fase di test: i tasti dello Stream Deck non sono ancora stati provati sul dispositivo vero. La pagina Plugin legge da internet il catalogo pubblico del progetto OpenAction e scarica un plugin, dalla pagina del suo autore, solo quando premi Installa. Un plugin è un programma: installa solo quelli di cui ti fidi. Logitech, Elgato e Stream Deck sono marchi dei rispettivi proprietari e il progetto non è affiliato con loro.
+Con la 1.0.9 si aggiungono le cuffie **Logitech G435 LIGHTSPEED** (volumi, prova del microfono, batteria) e **Elgato Stream Deck Mini** (tasti, pagine, cartelle, profili e plugin). Gli altri modelli di Stream Deck (MK.2, XL, Neo, +, + XL, Studio, Pedal e moduli) sono scritti seguendo la documentazione e sono da testare: nessuno è stato provato su un dispositivo vero. Sono parti nuove, ancora in fase di test: i tasti dello Stream Deck non sono ancora stati provati sul dispositivo vero. La pagina Plugin legge da internet il catalogo pubblico del progetto OpenAction e scarica un plugin, dalla pagina del suo autore, solo quando premi Installa. Un plugin è un programma: installa solo quelli di cui ti fidi. Logitech, Elgato e Stream Deck sono marchi dei rispettivi proprietari e il progetto non è affiliato con loro.
 
 Vuoi aggiungere la tua periferica AJAZZ? Leggi [CONTRIBUTING.md](CONTRIBUTING.md).

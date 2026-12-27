@@ -57,11 +57,12 @@ License, Copyright (c) 2026 deddroid, after the research published by endes.
 "Logitech" and "LIGHTSPEED" are trademarks of their owner. This project is
 not affiliated with it.
 
-ELGATO STREAM DECK MINI
+ELGATO STREAM DECK
 The photo crates/hub-app/assets/streamdeck/streamdeck-mini-photo.png is
-a photo of the product found on the web, supplied without its background and
+a photo of the Mini found on the web, supplied without its background and
 with empty keys; its source is not known. It belongs to its owner and is not
-covered by the licences of this project. The messages to the device
+covered by the licences of this project. The other models have no photo: the
+app draws a plain plate with the places of their keys. The messages to the device
 (crates/hub-device/src/streamdeck.rs) follow the documentation Elgato
 publishes (docs.elgato.com/streamdeck/hid), checked against
 python-elgato-streamdeck by Dean Camera
