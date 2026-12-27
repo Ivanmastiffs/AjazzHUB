@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Mutex;
 
-pub use hub_device::streamdeck::KEYS;
+use hub_device::streamdeck::{Kind, Slot};
 
 /// A list of options with their names in the two languages; the first is
 /// the usual one.
@@ -310,6 +310,7 @@ impl Action {
 
 /// An action of a plugin, and the key it is on.
 pub struct Held<'a> {
+    pub kind: &'static Kind,
     pub slot: usize,
     pub key: u64,
     pub state: usize,
@@ -472,6 +473,9 @@ impl Profile {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
+    /// The model it is for: each has a file of its own.
+    #[serde(skip)]
+    pub kind: &'static Kind,
     pub version: u32,
     /// The app drives the device.
     pub enabled: bool,
@@ -496,10 +500,12 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         let profile = Profile::new(tr("Profilo predefinito", "Default profile").to_owned());
+        let kind = <&Kind>::default();
         Self {
+            kind,
             version: 1,
             enabled: true,
-            name: "Stream Deck Mini".to_owned(),
+            name: kind.name.to_owned(),
             brightness: 70,
             turns: 0,
             sleep_after: 0,
@@ -534,11 +540,30 @@ pub fn new_id() -> u64 {
 }
 
 impl Config {
+    /// What a model starts with.
+    pub fn of(kind: &'static Kind) -> Self {
+        let mut new = Self {
+            kind,
+            name: kind.name.to_owned(),
+            ..Self::default()
+        };
+        // Its sensors go through the pages, as they do with Elgato's program.
+        let actions = [Action::PreviousPage, Action::NextPage];
+        for (i, action) in actions.into_iter().enumerate() {
+            if let Some(slot) = kind.number_of(Slot::Sensor(i)) {
+                let key = Key::new(action, &new.look);
+                new.profiles[0].pinned.insert(slot, key);
+            }
+        }
+        new
+    }
+
     /// `None` if there is no file yet; one that cannot be read is put aside.
-    pub fn load(file: &Path) -> Option<Self> {
+    pub fn load(file: &Path, kind: &'static Kind) -> Option<Self> {
         let text = std::fs::read_to_string(file).ok()?;
         match serde_json::from_str::<Self>(&text) {
             Ok(mut config) => {
+                config.kind = kind;
                 config.mend();
                 Some(config)
             }
@@ -571,7 +596,7 @@ impl Config {
             let pages = profile.pages.iter_mut().chain(profile.folders.values_mut());
             let keys = pages.map(|p| &mut p.keys);
             for keys in keys.chain([&mut profile.pinned]) {
-                keys.retain(|slot, _| *slot < KEYS);
+                keys.retain(|slot, _| *slot < self.kind.slots());
                 for key in keys.values_mut() {
                     let states = key.action.states();
                     key.looks.resize_with(states, Look::default);
@@ -685,11 +710,13 @@ impl Config {
 
     /// The action of a plugin with this id, wherever it is.
     pub fn held(&mut self, id: u64) -> Option<Held<'_>> {
+        let kind = self.kind;
         self.keys_all().find_map(|(slot, k)| {
             let (key, state) = (k.id, k.state);
             let alone = matches!(k.action, Action::Plugin(_));
             let action = k.action.plugins_mut().into_iter().find(|p| p.id == id)?;
             Some(Held {
+                kind,
                 slot,
                 key,
                 state,
@@ -804,19 +831,38 @@ mod tests {
     fn it_is_saved_and_read_back() {
         let folder = std::env::temp_dir().join(format!("hub-deck-{}", new_id()));
         let file = folder.join("streamdeck.json");
-        assert!(Config::load(&file).is_none());
+        let mini = <&Kind>::default();
+        assert!(Config::load(&file, mini).is_none());
         let mut config = Config::default();
         let place = config.start();
         config.put(&place, 3, text("a"));
         for item in super::super::actions::all() {
             config.put(&place, 0, Key::new((item.make)(), &Look::default()));
             config.save(&file).unwrap();
-            assert_eq!(Config::load(&file).unwrap(), config);
+            assert_eq!(Config::load(&file, mini).unwrap(), config);
         }
         std::fs::write(&file, "{").unwrap();
-        assert!(Config::load(&file).is_none());
+        assert!(Config::load(&file, mini).is_none());
         assert!(file.with_extension("json.invalid").exists());
         std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn each_model_keeps_all_its_keys() {
+        for kind in &hub_device::streamdeck::KINDS {
+            let mut config = Config::of(kind);
+            let place = config.start();
+            let last = kind.slots() - 1;
+            config.put(&place, last, text("a"));
+            config.put(&place, last + 1, text("b"));
+            config.mend();
+            assert!(config.key(&place, last).is_some(), "{}", kind.name);
+            assert!(config.key(&place, last + 1).is_none(), "{}", kind.name);
+        }
+        let neo = Config::of(Kind::with_id("neo").unwrap());
+        let next = neo.key(&neo.start(), 9).unwrap();
+        assert_eq!((&next.0.action, next.1), (&Action::NextPage, true));
+        assert_eq!(Config::of(<&Kind>::default()).profiles[0].pinned.len(), 0);
     }
 
     #[test]

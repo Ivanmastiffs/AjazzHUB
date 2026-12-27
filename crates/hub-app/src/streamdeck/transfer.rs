@@ -4,10 +4,11 @@
 
 use super::draw::Pictures;
 use super::model::{
-    Action, Align, Bright, Config, Fade, KEYS, Key, Look, Media, Page, PlayMode, PluginAction,
-    Profile, Shortcut, Sound, new_id, profile_pictures,
+    Action, Align, Bright, Config, Fade, Key, Look, Media, Page, PlayMode, PluginAction, Profile,
+    Shortcut, Sound, new_id, profile_pictures,
 };
 use super::package::{self, Plugin};
+use hub_device::streamdeck::{Kind, Slot};
 use hub_i18n::tr;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -24,6 +25,9 @@ struct Parcel {
     key: Option<Key>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     profile: Option<Profile>,
+    /// The model the profile is for; none: the Mini.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    model: Option<String>,
     /// Name and bytes, two letters each.
     pictures: BTreeMap<String, String>,
 }
@@ -56,13 +60,20 @@ pub fn export_key(file: &Path, key: &Key, pictures: &Pictures) -> Result<(), Str
         pictures: pack(pictures, names.collect()),
         key: Some(key.clone()),
         profile: None,
+        model: None,
     };
     write(file, &parcel)
 }
 
-pub fn export_profile(file: &Path, profile: &Profile, pictures: &Pictures) -> Result<(), String> {
+pub fn export_profile(
+    file: &Path,
+    profile: &Profile,
+    pictures: &Pictures,
+    kind: &Kind,
+) -> Result<(), String> {
     let parcel = Parcel {
         ajazz_hub_deck: 1,
+        model: Some(kind.id.to_owned()),
         pictures: pack(pictures, profile_pictures(profile)),
         key: None,
         profile: Some(profile.clone()),
@@ -101,14 +112,33 @@ pub fn import_key(file: &Path, pictures: &Pictures) -> Result<Key, String> {
     Ok(key.copy())
 }
 
-pub fn import_profile(file: &Path, pictures: &Pictures) -> Result<Profile, String> {
-    let profile = read(file, pictures)?.profile;
-    let profile = profile.ok_or_else(|| no_such(tr("un profilo", "profile")))?;
-    Ok(copy_of(&profile, profile.name.clone()))
+pub fn import_profile(
+    file: &Path,
+    pictures: &Pictures,
+    kind: &'static Kind,
+) -> Result<Profile, String> {
+    let parcel = read(file, pictures)?;
+    let profile = parcel.profile;
+    let mut profile = profile.ok_or_else(|| no_such(tr("un profilo", "profile")))?;
+    let from = parcel.model.as_deref().and_then(Kind::with_id);
+    let from = from.unwrap_or_default();
+    if from != kind {
+        // Each key stays in its column and row, if they are here too.
+        let pages = profile.pages.iter_mut().chain(profile.folders.values_mut());
+        for keys in pages.map(|p| &mut p.keys).chain([&mut profile.pinned]) {
+            let moved = std::mem::take(keys).into_iter();
+            let moved = moved.filter(|(slot, _)| *slot < from.slots());
+            *keys = moved
+                .filter_map(|(slot, key)| Some((kind.number_of(from.slot(slot))?, key)))
+                .collect();
+        }
+    }
+    let name = profile.name.clone();
+    Ok(copy_of(&profile, name, kind))
 }
 
 /// The same profile, with keys of its own.
-pub fn copy_of(profile: &Profile, name: String) -> Profile {
+pub fn copy_of(profile: &Profile, name: String, kind: &'static Kind) -> Profile {
     let mut new = profile.clone();
     new.id = new_id();
     new.name = name;
@@ -118,6 +148,7 @@ pub fn copy_of(profile: &Profile, name: String) -> Profile {
     }
     // Through a whole configuration, which mends what is not right.
     let mut config = Config {
+        kind,
         profiles: vec![new],
         ..Config::default()
     };
@@ -146,6 +177,7 @@ fn json(file: &Path) -> Option<Value> {
 /// Copies the profiles; those files are only read.
 pub fn from_elgato(
     folder: &Path,
+    kind: &Kind,
     pictures: &Pictures,
     look: &Look,
     plugins: &[Arc<Plugin>],
@@ -175,6 +207,7 @@ pub fn from_elgato(
         };
         let reader = Reader {
             folder: folder.join("Profiles"),
+            kind,
             pictures,
             look,
             plugins,
@@ -191,6 +224,7 @@ pub fn from_elgato(
 
 struct Reader<'a> {
     folder: PathBuf,
+    kind: &'a Kind,
     pictures: &'a Pictures,
     look: &'a Look,
     /// Those there are here.
@@ -287,9 +321,9 @@ impl Reader<'_> {
             let at =
                 at.and_then(|(x, y)| Some((x.parse::<usize>().ok()?, y.parse::<usize>().ok()?)));
             let Some((column, row)) = at else { continue };
-            if column < 3 && row * 3 + column < KEYS {
+            if let Some(slot) = self.kind.number_of(Slot::Key(column, row)) {
                 let key = self.key(key, &folder);
-                page.keys.insert(row * 3 + column, key);
+                page.keys.insert(slot, key);
             }
         }
         page
@@ -615,10 +649,20 @@ mod tests {
         key.looks[0].image = Some(pictures.add(&png()).unwrap());
         profile.pages[0].keys.insert(4, key.clone());
         let file = here.join("a.json");
-        export_profile(&file, &profile, &pictures).unwrap();
+        let mini = <&Kind>::default();
+        export_profile(&file, &profile, &pictures, mini).unwrap();
 
         let others = Pictures::new(here.join("two"));
-        let back = import_profile(&file, &others).unwrap();
+        // The second of the second row, wherever that is.
+        for (model, slot) in [("xl", 9), ("plus", 5), ("mk2", 6)] {
+            let there = import_profile(&file, &others, Kind::with_id(model).unwrap()).unwrap();
+            let slots: Vec<usize> = there.pages[0].keys.keys().copied().collect();
+            assert_eq!(slots, [slot], "{model}");
+        }
+        let pedal = Kind::with_id("pedal").unwrap();
+        let there = import_profile(&file, &others, pedal).unwrap();
+        assert!(there.pages[0].keys.is_empty());
+        let back = import_profile(&file, &others, mini).unwrap();
         assert_ne!(back.id, profile.id);
         let found = &back.pages[0].keys[&4];
         assert_ne!(found.id, key.id);
@@ -633,7 +677,7 @@ mod tests {
         export_key(&file, &key, &pictures).unwrap();
         assert_eq!(import_key(&file, &others).unwrap().looks, key.looks);
         std::fs::write(&file, "{}").unwrap();
-        assert!(import_profile(&file, &others).is_err());
+        assert!(import_profile(&file, &others, mini).is_err());
         std::fs::remove_dir_all(here).unwrap();
     }
 
@@ -679,7 +723,11 @@ mod tests {
         std::fs::write(profile.join("manifest.json"), about.to_string()).unwrap();
 
         let pictures = Pictures::new(here.join("mine"));
-        let mut found = from_elgato(&here, &pictures, &Look::default(), &[]);
+        let xl = Kind::with_id("xl").unwrap();
+        let large = from_elgato(&here, xl, &pictures, &Look::default(), &[]);
+        assert!(large.profiles[0].pages[0].keys.contains_key(&10));
+        let mini = <&Kind>::default();
+        let mut found = from_elgato(&here, mini, &pictures, &Look::default(), &[]);
         assert_eq!((found.profiles.len(), found.unknown), (1, 1));
         let p = found.profiles.remove(0);
         let Action::Plugin(lamp) = &p.pages[0].keys[&1].action else {
@@ -741,7 +789,9 @@ mod tests {
         std::fs::write(page.join("manifest.json"), about.to_string()).unwrap();
 
         let pictures = Pictures::new(here.join("mine"));
-        let found = from_elgato(&here.join("ProfilesV3"), &pictures, &Look::default(), &[]);
+        let mini = <&Kind>::default();
+        let theirs = here.join("ProfilesV3");
+        let found = from_elgato(&theirs, mini, &pictures, &Look::default(), &[]);
         assert_eq!(found.unknown, 0);
         let key = &found.profiles[0].pages[0].keys[&3];
         let Action::Open { path, .. } = &key.action else {
@@ -760,7 +810,8 @@ mod tests {
         let here = folder("mine");
         let pictures = Pictures::new(here.clone());
         let folder = elgato_folder().unwrap();
-        let found = from_elgato(&folder, &pictures, &Look::default(), &[]);
+        let mini = <&Kind>::default();
+        let found = from_elgato(&folder, mini, &pictures, &Look::default(), &[]);
         for p in &found.profiles {
             let pages = p.pages.iter().chain(p.folders.values());
             let keys: Vec<&Key> = pages.flat_map(|p| p.keys.values()).collect();

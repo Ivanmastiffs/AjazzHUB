@@ -1,5 +1,6 @@
-//! The Elgato Stream Deck Mini, driven by the app in the place of Elgato's
-//! program: what that one does, done again here.
+//! The Elgato Stream Decks, driven by the app in the place of Elgato's
+//! program: what that one does, done again here. The models are in
+//! `hub_device::streamdeck`; only the Mini was tried on a real one.
 //!
 //! - `model`    — profiles, pages, folders, keys, and their file;
 //! - `actions`  — the actions there are, by group;
@@ -15,6 +16,7 @@
 //!   `takeover` has it handed to this app and not to Elgato's;
 //! - `store`    — free plugins, from the catalogue of the OpenAction project;
 //! - `transfer` — profiles and keys to and from files, Elgato's too;
+//! - `plan`     — the picture of each model, and where its keys are on it;
 //! - `page`     — keys, actions and settings; `inspector` the options of a
 //!   key, `prefs` the profiles and the settings of the device.
 
@@ -29,6 +31,7 @@ mod model;
 mod package;
 mod page;
 mod pc;
+mod plan;
 mod prefs;
 mod shelf;
 mod socket;
@@ -37,48 +40,28 @@ mod svg;
 mod takeover;
 mod transfer;
 
-use crate::configurator::photo_view::{self, Cutout};
-use crate::configurator::profile::{NormRect, PhotoAsset};
+use crate::configurator::photo_view::Cutout;
+use crate::configurator::profile::PhotoAsset;
 use crate::tilt::Tilt;
-use eframe::egui::{self, Color32, Painter, Rect, TextureHandle, Vec2, pos2, vec2};
+use eframe::egui::{self, Color32, Painter, Rect, TextureHandle, pos2};
 use engine::{Engine, Link};
+use hub_device::streamdeck::Kind;
 
 pub use engine::{Ask, Others};
 pub use links::leave;
 
-const PHOTO_PNG: &[u8] = include_bytes!("../../assets/streamdeck/streamdeck-mini-photo.png");
-
-/// A photo of the device (see NOTICE), with nothing on its keys.
-pub static PHOTO: PhotoAsset = PhotoAsset {
-    id: "streamdeck-mini",
-    file_name: "streamdeck-mini-photo.png",
-    bytes: PHOTO_PNG,
-    size: [1208, 848],
-    body_radius: None,
-    crop: NormRect {
-        x0: 0.0,
-        y0: 0.0,
-        x1: 1.0,
-        y1: 1.0,
-    },
-    colors: &[],
-};
-
-/// The middle of each key on the photo, in its pixels.
-const KEY_AT: [[f32; 2]; 6] = [
-    [334.0, 266.0],
-    [607.0, 266.0],
-    [876.0, 267.0],
-    [334.0, 515.0],
-    [607.5, 515.0],
-    [880.0, 518.0],
-];
-/// What a key shows, inside its glass: the photo is taken a little from
-/// below, which makes it lower.
-const KEY_SIZE: [f32; 2] = [188.0, 173.0];
+/// The picture of the model there is (see NOTICE for the photo of the Mini).
+pub fn photo() -> &'static PhotoAsset {
+    &plan::of(plan::now()).photo
+}
 
 pub fn picture(ctx: &egui::Context) -> Option<Cutout> {
-    photo_view::transparent_texture(ctx, "streamdeck-mini", PHOTO_PNG)
+    plan::picture(ctx, plan::now())
+}
+
+/// The name of the model there is.
+pub fn title() -> String {
+    format!("Elgato {}", plan::now().name)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -90,17 +73,18 @@ pub enum Page {
 }
 
 /// What is on the keys, for the photo of the device wherever it is drawn.
-pub struct Shown([Option<TextureHandle>; 6]);
+pub struct Shown(&'static Kind, Vec<Option<TextureHandle>>);
 
 impl Shown {
     /// Over the photo drawn in `photo`.
     pub fn paint(&self, painter: &Painter, photo: Rect, tilt: Tilt) {
-        let scale = photo.size() / Vec2::from(PHOTO.size.map(|v| v as f32));
+        let plan = plan::of(self.0);
+        let scale = photo.size() / plan.size();
         let whole = Rect::from_min_max(egui::Pos2::ZERO, pos2(1.0, 1.0));
-        for (texture, [x, y]) in self.0.iter().zip(KEY_AT) {
+        for (texture, spot) in self.1.iter().zip(&plan.spots) {
             if let Some(texture) = texture {
-                let at = photo.min + vec2(x, y) * scale;
-                let part = Rect::from_center_size(at, Vec2::from(KEY_SIZE) * scale);
+                let at = photo.min + spot.center().to_vec2() * scale;
+                let part = Rect::from_center_size(at, spot.size() * scale);
                 tilt.image(painter, texture.id(), [photo, part], whole, Color32::WHITE);
             }
         }
@@ -149,7 +133,10 @@ impl StreamDeck {
 
     /// What is on its keys, if it is there.
     pub fn shown(&mut self) -> Option<Shown> {
-        self.present().then(|| Shown(self.desk.shown(&self.engine)))
+        self.present().then(|| {
+            let (kind, keys) = self.desk.shown(&self.engine);
+            Shown(kind, keys)
+        })
     }
 
     /// What its keys ask of the other devices, once.
@@ -170,6 +157,10 @@ impl StreamDeck {
             if state.link != self.link {
                 self.link = state.link.clone();
             }
+            if state.config.kind != plan::now() {
+                plan::set(state.config.kind);
+                self.desk.start_again();
+            }
             told = told.or(state.trouble.take());
         }
         self.desk.virtual_deck(ctx, &self.engine);
@@ -178,14 +169,5 @@ impl StreamDeck {
 
     pub fn page_ui(&mut self, ui: &mut egui::Ui, page: Page) {
         self.desk.ui(ui, page, &self.engine);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    /// The icons lie flat on the photo: it must not swell under them.
-    #[test]
-    fn the_photo_leans_with_its_keys() {
-        assert_eq!(super::PHOTO.body(), crate::tilt::Body::Slab);
     }
 }

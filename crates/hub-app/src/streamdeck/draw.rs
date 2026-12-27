@@ -1,7 +1,7 @@
 //! The picture on each key: background, image or sign, title. The same one
 //! goes to the device and to the page.
 
-use super::model::{Align, KEYS, Look};
+use super::model::{Align, Look};
 use image::imageops::{self, FilterType};
 use image::{AnimationDecoder, Rgba, RgbaImage};
 use std::collections::HashMap;
@@ -58,15 +58,26 @@ impl Picture {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Room {
     Key,
-    /// The whole device.
-    Wall,
+    /// The whole device, so many columns and rows of keys.
+    Wall(u32, u32),
 }
 
 impl Room {
     fn size(self) -> (u32, u32) {
         match self {
             Room::Key => (FINE, FINE),
-            Room::Wall => (FINE * 3, FINE * 2),
+            Room::Wall(columns, rows) => (FINE * columns, FINE * rows),
+        }
+    }
+
+    /// The same for an animation: smaller across many keys, or its frames
+    /// would fill the memory.
+    fn moving_size(self) -> (u32, u32) {
+        let (w, h) = self.size();
+        match w * h / (FINE * FINE) {
+            0..=6 => (w, h),
+            7..=15 => (w * 2 / 3, h * 2 / 3),
+            _ => (w / 2, h / 2),
         }
     }
 }
@@ -83,6 +94,8 @@ fn decode(bytes: &[u8], room: Room) -> Option<Picture> {
     let (w, h) = room.size();
     let fit = |image: &RgbaImage| cover(image, w, h);
     if bytes.starts_with(b"GIF8") {
+        let (w, h) = room.moving_size();
+        let fit = |image: &RgbaImage| cover(image, w, h);
         let gif = image::codecs::gif::GifDecoder::new(std::io::Cursor::new(bytes)).ok()?;
         let (mut frames, mut ends, mut end) = (Vec::new(), Vec::new(), 0);
         for frame in gif.into_frames().take(FRAMES).map_while(|f| f.ok()) {
@@ -232,6 +245,22 @@ pub fn sum(bytes: &[u8]) -> u64 {
     })
 }
 
+/// A picture behind all the keys, and which part of it is behind this one.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Wall {
+    pub name: String,
+    /// Column and row.
+    pub at: (usize, usize),
+    /// How many columns and rows there are.
+    pub grid: (usize, usize),
+}
+
+impl Wall {
+    fn room(&self) -> Room {
+        Room::Wall(self.grid.0 as u32, self.grid.1 as u32)
+    }
+}
+
 /// Everything a key shows at one moment: two equal ones look the same.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
 pub struct Face {
@@ -242,8 +271,7 @@ pub struct Face {
     pub words: Option<String>,
     /// The picture in the place of the image of the look.
     pub lent: Option<String>,
-    /// A picture behind all the keys, and which part of it is here.
-    pub wall: Option<(String, usize)>,
+    pub wall: Option<Wall>,
     /// How much is done, 0..=100.
     pub progress: Option<u8>,
     /// Something went wrong.
@@ -262,12 +290,12 @@ impl Face {
 
     /// The frames for this moment; whether something moves.
     pub fn time(&mut self, pictures: &Pictures, ms: u64) -> bool {
-        let of = |name: Option<&str>, room| {
-            let picture = name.and_then(|n| pictures.get(n, room));
+        let of = |picture: Option<Arc<Picture>>| {
             picture.map_or((0, false), |p| (p.at(ms), p.is_animated()))
         };
-        let image = of(self.image(), Room::Key);
-        let wall = of(self.wall.as_ref().map(|(n, _)| n.as_str()), Room::Wall);
+        let image = of(self.image().and_then(|n| pictures.get(n, Room::Key)));
+        let wall = self.wall.as_ref();
+        let wall = of(wall.and_then(|w| pictures.get(&w.name, w.room())));
         self.frames = (image.0, wall.0);
         image.1 || wall.1
     }
@@ -285,12 +313,13 @@ impl Face {
                 imageops::overlay(&mut out, &small, 0, 0);
             }
         };
-        if let Some((name, slot)) = &self.wall
-            && let Some(picture) = pictures.get(name, Room::Wall)
+        if let Some(wall) = &self.wall
+            && let Some(picture) = pictures.get(&wall.name, wall.room())
         {
             let frame = &picture.frames[self.frames.1.min(picture.frames.len() - 1)];
-            let (column, row) = ((slot % KEYS % 3) as u32, (slot % KEYS / 3) as u32);
-            let part = imageops::crop_imm(frame, column * FINE, row * FINE, FINE, FINE);
+            let side = frame.width() / wall.grid.0 as u32;
+            let (column, row) = (wall.at.0 as u32, wall.at.1 as u32);
+            let part = imageops::crop_imm(frame, column * side, row * side, side, side);
             over(&part.to_image());
         }
         let scale = side as f32 / NOMINAL;
@@ -573,6 +602,34 @@ fn sign(out: &mut RgbaImage, glyph: u32, size: f32, shift: f32, color: [u8; 3]) 
     }
 }
 
+/// Words alone, white on black, as large as they fit.
+pub fn banner(text: &str, w: u32, h: u32) -> RgbaImage {
+    let mut out = RgbaImage::from_pixel(w, h, Rgba([0, 0, 0, 255]));
+    let (iw, ih) = (w as i32, h as i32);
+    let sizes = (10..=h * 5 / 8).rev().step_by(2);
+    let mut inks = sizes.filter_map(|size| {
+        let font = Font {
+            size: size as f32,
+            ..Font::default()
+        };
+        ink(text, &font)
+    });
+    // What does not fit even small loses its ends.
+    let mut fits = None;
+    for one in inks.by_ref() {
+        let good = one.w <= iw - 8;
+        fits = Some(one);
+        if good {
+            break;
+        }
+    }
+    if let Some(ink) = fits {
+        let (left, top) = ((iw - ink.w) / 2, (ih - ink.h) / 2);
+        stamp(&mut out, &ink, left, top, [255; 3], 0.0);
+    }
+    out
+}
+
 /// A sign on its own, white on nothing.
 pub fn sign_alone(glyph: u32, side: u32) -> RgbaImage {
     let mut black = RgbaImage::from_pixel(side, side, Rgba([0, 0, 0, 255]));
@@ -715,6 +772,38 @@ mod tests {
         assert!(!face.time(&p, 100));
         assert_eq!(differ(&face.paint(&p, 80), [9, 80, 200]), 0);
         std::fs::remove_dir_all(&p.folder).unwrap();
+    }
+
+    #[test]
+    fn a_wall_is_shared_among_the_keys() {
+        let p = pictures();
+        let mut image = RgbaImage::from_pixel(800, 400, Rgba([0, 0, 0, 255]));
+        for (x, y, point) in image.enumerate_pixels_mut() {
+            *point = Rgba([(x / 100) as u8 * 30, (y / 100) as u8 * 60, 0, 255]);
+        }
+        let name = p.add_image(&image).unwrap();
+        let face = |at| Face {
+            wall: Some(Wall {
+                name: name.clone(),
+                at,
+                grid: (8, 4),
+            }),
+            ..Face::default()
+        };
+        let centre = |at| face(at).paint(&p, 96).get_pixel(48, 48).0;
+        assert_eq!(centre((0, 0)), [0, 0, 0, 255]);
+        assert_eq!(centre((7, 3)), [210, 180, 0, 255]);
+        assert_eq!(Room::Wall(3, 2).moving_size(), (432, 288));
+        assert_eq!(Room::Wall(8, 4).moving_size(), (576, 288));
+        std::fs::remove_dir_all(&p.folder).unwrap();
+    }
+
+    #[test]
+    fn a_banner_stays_in_its_room() {
+        let lit = |text: &str| differ(&banner(text, 248, 58), [0; 3]);
+        assert!(lit("Profilo · 1/3") > 100);
+        assert!(lit(&"molto lungo ".repeat(20)) > 100);
+        assert_eq!(lit(""), 0);
     }
 
     #[test]

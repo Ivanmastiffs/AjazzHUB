@@ -6,11 +6,11 @@
 
 use super::draw::Pictures;
 use super::engine::{Shared, State};
-use super::model::{Align, Held, KEYS, Look};
+use super::model::{Align, Held, Look};
 use super::package::{self, Code, Plugin};
 use super::pc;
 use super::socket::{self, Message, Request, TEXT, frame, read_message};
-use hub_device::streamdeck as device;
+use hub_device::streamdeck::{self as device, Kind};
 use hub_i18n::tr;
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -82,6 +82,8 @@ struct Window {
 
 #[derive(Default)]
 struct Inner {
+    /// The model the plugins are told of.
+    kind: &'static Kind,
     running: HashMap<String, Running>,
     windows: HashMap<String, Window>,
     /// Those that have just come forward.
@@ -166,12 +168,13 @@ pub fn context(id: u64) -> String {
     format!("{id:016x}")
 }
 
-fn device_info() -> Value {
-    json!({"name": "Stream Deck Mini", "size": {"columns": 3, "rows": 2}, "type": 1})
+fn device_info(kind: &Kind) -> Value {
+    json!({"name": kind.name, "size": {"columns": kind.columns, "rows": kind.rows},
+        "type": kind.number})
 }
 
-fn info(id: &str, version: &str) -> Value {
-    let mut deck = device_info();
+fn info(kind: &Kind, id: &str, version: &str) -> Value {
+    let mut deck = device_info(kind);
     deck["id"] = DEVICE.into();
     json!({
         "application": {"font": "Segoe UI", "language": "en", "platform": "windows",
@@ -196,7 +199,8 @@ impl Held<'_> {
         });
         if self.alone {
             payload["state"] = self.state.into();
-            payload["coordinates"] = json!({"column": self.slot % 3, "row": self.slot / 3});
+            let (column, row) = (self.slot % self.kind.columns, self.slot / self.kind.columns);
+            payload["coordinates"] = json!({"column": column, "row": row});
         } else if event.starts_with("key") {
             payload["userDesiredState"] = self.action.wanted.into();
         }
@@ -279,6 +283,22 @@ impl Host {
         let inner = self.lock();
         let line = inner.running.get(plugin).and_then(|r| r.to.as_ref());
         line.is_some_and(|to| to.send(frame(TEXT, message.to_string().as_bytes())).is_ok())
+    }
+
+    /// Another model took the place of the one there was.
+    pub fn set_kind(&self, kind: &'static Kind) {
+        let mut inner = self.lock();
+        if std::mem::replace(&mut inner.kind, kind) == kind {
+            return;
+        }
+        let news = [
+            json!({"event": "deviceDidDisconnect", "device": DEVICE}),
+            json!({"event": "deviceDidConnect", "device": DEVICE,
+                "deviceInfo": device_info(kind)}),
+        ];
+        for line in inner.running.values().filter_map(|r| r.to.as_ref()) {
+            news.iter().for_each(|message| say(line, message));
+        }
     }
 
     fn send_to_windows(&self, plugin: &str, context: Option<u64>, message: &Value) {
@@ -492,7 +512,7 @@ impl Host {
         if inner.held.contains(id) {
             return;
         }
-        match self.launch(plugin, &token) {
+        match self.launch(plugin, &token, inner.kind) {
             Ok(child) => {
                 tracing::info!(id, "plugin started");
                 let running = Running {
@@ -512,7 +532,7 @@ impl Host {
         }
     }
 
-    fn launch(&self, plugin: &Plugin, token: &str) -> Result<Child, String> {
+    fn launch(&self, plugin: &Plugin, token: &str, kind: &Kind) -> Result<Child, String> {
         let port = self.port.load(Ordering::Relaxed);
         let mut command = match &plugin.code {
             Code::Program(file) => Command::new(file),
@@ -535,7 +555,7 @@ impl Host {
             Code::None => return Err(String::new()),
         };
         if !matches!(plugin.code, Code::Page(_)) {
-            let about = info(&plugin.id, &plugin.version).to_string();
+            let about = info(kind, &plugin.id, &plugin.version).to_string();
             command
                 .args(["-port", &port.to_string(), "-pluginUUID", token])
                 .args(["-registerEvent", "registerPlugin", "-info", &about]);
@@ -788,7 +808,7 @@ fn start_words(shared: &Shared, path: &str) -> Option<Value> {
     let mut state = shared.lock();
     let of = |state: &State, id: &str| {
         let plugin = state.plugins.iter().find(|p| p.id == id)?;
-        Some(info(id, &plugin.version).to_string())
+        Some(info(state.config.kind, id, &plugin.version).to_string())
     };
     if role == "plugin" {
         let inner = host.lock();
@@ -936,10 +956,11 @@ fn say(line: &Line, message: &Value) {
 
 fn greet(shared: &Shared, who: &Who, line: &Line) {
     match who {
-        Who::Plugin(_) => say(
-            line,
-            &json!({"event": "deviceDidConnect", "device": DEVICE, "deviceInfo": device_info()}),
-        ),
+        Who::Plugin(_) => {
+            let deck = device_info(shared.host.lock().kind);
+            let news = json!({"event": "deviceDidConnect", "device": DEVICE, "deviceInfo": deck});
+            say(line, &news);
+        }
         Who::Window(plugin, context) => window_news(shared, plugin, *context, true),
     }
 }
@@ -1338,8 +1359,6 @@ fn watch_programs(
     }
 }
 
-const _: () = assert!(KEYS == 6, "the plugins are told of six keys");
-
 #[cfg(test)]
 mod tests {
     use super::super::model::{Action, Config, Key};
@@ -1422,6 +1441,28 @@ mod tests {
         let mut out = Vec::new();
         End::ask(port, &text).read_to_end(&mut out).unwrap();
         String::from_utf8_lossy(&out).into_owned()
+    }
+
+    #[test]
+    fn plugins_are_told_of_another_model() {
+        let here = Here::new("kinds");
+        let host = Host::new(here.0.clone(), here.0.clone());
+        let told = host.stand_in("org.lamp");
+        host.set_kind(<&Kind>::default());
+        assert!(told.try_recv().is_err());
+        host.set_kind(Kind::with_id("xl").unwrap());
+        let next = || {
+            let bytes = told.try_recv().expect("a message");
+            let Message::Text(text) = read_message(&mut &bytes[..], &mut Vec::new()).unwrap()
+            else {
+                panic!("not text");
+            };
+            serde_json::from_str::<Value>(&text).unwrap()
+        };
+        assert_eq!(next()["event"], "deviceDidDisconnect");
+        let deck = next()["deviceInfo"].clone();
+        assert_eq!(deck["size"], json!({"columns": 8, "rows": 4}));
+        assert_eq!(deck["type"], 2);
     }
 
     const PNG: &str = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";

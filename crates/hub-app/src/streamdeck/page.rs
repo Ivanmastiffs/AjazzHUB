@@ -7,11 +7,11 @@ use super::actions::{GROUPS, Item};
 use super::audio;
 use super::draw::{self, Face, Pictures};
 use super::engine::{Engine, Event, Link, State};
-use super::model::{self, Action, Config, KEYS, Key, Place, Profile, Shortcut};
+use super::model::{self, Action, Config, Key, Place, Profile, Shortcut};
 use super::package::{self, Plugin, Unpacked};
 use super::shelf::Shelf;
 use super::store;
-use super::{KEY_AT, KEY_SIZE, PHOTO, pc, transfer};
+use super::{pc, plan, transfer};
 use crate::configurator::photo_view;
 use crate::theme::{self, palette};
 use crate::ui_kit::{self as kit, Icon};
@@ -19,6 +19,7 @@ use eframe::egui::{
     self, Color32, CornerRadius, CursorIcon, Id, Pos2, Rect, Response, RichText, Sense, Stroke,
     StrokeKind, TextureHandle, Vec2, pos2, vec2,
 };
+use hub_device::streamdeck::{Dial, Kind, Slot};
 use hub_i18n::tr;
 use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -196,6 +197,15 @@ impl Desk {
         }
     }
 
+    /// Another model is there: what was about the keys of the one before is
+    /// left.
+    pub fn start_again(&mut self) {
+        self.select(None);
+        self.undo.clear();
+        self.copied_page = None;
+        self.naming = None;
+    }
+
     pub fn work(&self, job: impl FnOnce() -> Option<Arrival> + Send + 'static) {
         let (tx, ctx) = (self.tx.clone(), self.ctx.clone());
         std::thread::spawn(move || {
@@ -273,12 +283,13 @@ impl Desk {
     pub fn fetch_elgato(&self, engine: &Engine) {
         let shared = engine.shared.clone();
         self.work(move || {
-            let (look, plugins) = {
+            let (kind, look, plugins) = {
                 let state = shared.lock();
-                (state.config.look.clone(), state.plugins.clone())
+                let config = &state.config;
+                (config.kind, config.look.clone(), state.plugins.clone())
             };
             let folder = transfer::elgato_folder()?;
-            let read = transfer::from_elgato(&folder, &shared.pictures, &look, &plugins);
+            let read = transfer::from_elgato(&folder, kind, &shared.pictures, &look, &plugins);
             Some(Arrival::Elgato(read))
         });
     }
@@ -420,14 +431,18 @@ impl Desk {
             }
             Want::ExportKey(key) => transfer::export_key(&file, &key, pictures)?,
             Want::ImportProfile => {
-                let profile = transfer::import_profile(&file, pictures)?;
+                let kind = engine.shared.lock().config.kind;
+                let profile = transfer::import_profile(&file, pictures, kind)?;
                 let mut state = engine.shared.lock();
                 state.config.profiles.push(profile);
                 state.changed();
             }
             Want::ExportProfile(id) => {
-                let profile = engine.shared.lock().config.profile(id).clone();
-                transfer::export_profile(&file, &profile, pictures)?;
+                let (kind, profile) = {
+                    let config = &engine.shared.lock().config;
+                    (config.kind, config.profile(id).clone())
+                };
+                transfer::export_profile(&file, &profile, pictures, kind)?;
             }
         }
         Ok(())
@@ -662,15 +677,19 @@ impl Desk {
     }
 
     /// What each key shows now; nothing on the empty ones.
-    pub fn shown(&mut self, engine: &Engine) -> [Option<TextureHandle>; KEYS] {
-        let faces: [Option<Face>; KEYS] = {
+    pub fn shown(&mut self, engine: &Engine) -> (&'static Kind, Vec<Option<TextureHandle>>) {
+        let (kind, faces): (_, Vec<Option<Face>>) = {
             let state = engine.shared.lock();
-            std::array::from_fn(|slot| {
+            let face = |slot| {
                 let face = state.face(slot);
                 (face.look.is_some() || face.wall.is_some()).then_some(face)
-            })
+            };
+            let kind = state.config.kind;
+            (kind, (0..kind.slots()).map(face).collect())
         };
-        faces.map(|f| f.map(|mut f| self.texture(&mut f, &engine.shared.pictures)))
+        let faces = faces.into_iter();
+        let shown = faces.map(|f| f.map(|mut f| self.texture(&mut f, &engine.shared.pictures)));
+        (kind, shown.collect())
     }
 
     pub fn paint_sign(
@@ -706,8 +725,9 @@ impl Desk {
         const BAR: f32 = 44.0;
         let area = ui.available_rect_before_wrap();
         ui.allocate_rect(area, Sense::hover());
-        let turns = state.config.turns;
-        let photo = Vec2::from(PHOTO.size.map(|v| v as f32));
+        let (kind, turns) = (state.config.kind, state.config.turns);
+        let plan = plan::of(kind);
+        let photo = plan.size();
         let size = if turns.is_multiple_of(2) {
             photo
         } else {
@@ -715,7 +735,7 @@ impl Desk {
         };
         let room = vec2(area.width() - 24.0, area.height() - BAR - 20.0);
         // Not larger than the photo is.
-        let scale = (room.x / size.x).min(room.y / size.y).clamp(0.2, 1.0);
+        let scale = (room.x / size.x).min(room.y / size.y).clamp(0.1, 1.0);
         let centre = pos2(area.center().x, area.top() + 6.0 + room.y / 2.0);
         let whole = Rect::from_center_size(centre, size * scale);
         // The photo of the home screen comes here upright.
@@ -724,7 +744,7 @@ impl Desk {
         }
         // While it flies its place stays empty.
         if !photo_view::photo_hidden(ui.ctx()) {
-            if let Some(cut) = super::picture(ui.ctx()) {
+            if let Some(cut) = plan::picture(ui.ctx(), kind) {
                 let mut mesh = egui::Mesh::with_texture(cut.texture.id());
                 for uv in [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]] {
                     mesh.vertices.push(egui::epaint::Vertex {
@@ -736,9 +756,10 @@ impl Desk {
                 mesh.indices.extend([0, 1, 2, 0, 2, 3]);
                 ui.painter().add(mesh);
             }
-            for (slot, [x, y]) in KEY_AT.into_iter().enumerate() {
-                let at = turned_on(whole, [x / photo.x, y / photo.y], turns);
-                let size = Vec2::from(KEY_SIZE) * scale;
+            for (slot, spot) in plan.spots.iter().enumerate() {
+                let at = spot.center();
+                let at = turned_on(whole, [at.x / photo.x, at.y / photo.y], turns);
+                let size = spot.size() * scale;
                 let size = if turns.is_multiple_of(2) {
                     size
                 } else {
@@ -776,8 +797,15 @@ impl Desk {
         let name = there
             .as_ref()
             .map_or(tr("Vuoto", "Empty"), |(k, _)| k.action.name());
+        let extra = extra(state.config.kind.slot(slot));
+        let response = match &extra {
+            Some((_, words)) if there.is_none() => response.on_hover_text(words),
+            _ => response,
+        };
         response.widget_info(|| {
-            let label = format!("{} {}: {name}", tr("Tasto", "Key"), slot + 1);
+            let own = extra.as_ref().map(|(_, words)| words.clone());
+            let own = own.unwrap_or_else(|| format!("{} {}", tr("Tasto", "Key"), slot + 1));
+            let label = format!("{own}: {name}");
             let on = self.selected == Some(slot);
             egui::WidgetInfo::selected(egui::Role::Button, true, on, label)
         });
@@ -794,6 +822,10 @@ impl Desk {
                 .corner_radius(radius)
                 .fit_to_exact_size(seen.size())
                 .paint_at(ui, seen);
+        } else if let Some((sign, _)) = &extra {
+            // It says what it is for as long as it does nothing.
+            let sign_at = Rect::from_center_size(seen.center(), seen.size() * 0.42);
+            self.sign_at(ui.painter(), sign_at, *sign, Color32::from_gray(110));
         }
         let over = response.dnd_hover_payload::<Drag>().is_some();
         let stroke = if self.selected == Some(slot) || over {
@@ -1178,7 +1210,8 @@ impl Desk {
             ..from.clone()
         };
         let free = |s: &usize| state.config.key(&to, *s).is_none();
-        let Some(at) = [slot].into_iter().chain(0..KEYS).find(free) else {
+        let keys = 0..state.config.kind.keys();
+        let Some(at) = [slot].into_iter().chain(keys).find(free) else {
             self.said = Some((
                 tr("Quella pagina è piena.", "That page is full.").into(),
                 false,
@@ -1403,7 +1436,8 @@ impl Desk {
     /// On the chosen key if it is empty; as one more step if it has some.
     fn clicked_action(&mut self, state: &mut State, action: Action) {
         let place = state.place.clone();
-        let free = (0..KEYS).find(|s| state.config.key(&place, *s).is_none());
+        let mut keys = 0..state.config.kind.keys();
+        let free = keys.find(|s| state.config.key(&place, *s).is_none());
         let Some(slot) = self.selected.or(free) else {
             return;
         };
@@ -1488,22 +1522,18 @@ impl Desk {
 
     /// The keys in a small window of their own, above the others.
     pub fn virtual_deck(&mut self, ctx: &egui::Context, engine: &Engine) {
-        const SIDE: f32 = 84.0;
         const GAP: f32 = 12.0;
-        let (open, turns) = {
+        let (open, kind, turns) = {
             let state = engine.shared.lock();
-            (state.virtual_open, state.config.turns)
+            (state.virtual_open, state.config.kind, state.config.turns)
         };
         if !open {
             self.in_front = false;
             return;
         }
-        let (columns, rows) = if turns.is_multiple_of(2) {
-            (3.0, 2.0)
-        } else {
-            (2.0, 3.0)
-        };
-        let size = vec2(columns, rows) * (SIDE + GAP) + Vec2::splat(GAP);
+        let (columns, rows) = kind.grid(turns);
+        let side = if columns.max(rows) > 5 { 60.0 } else { 84.0 };
+        let size = vec2(columns as f32, rows as f32) * (side + GAP) + Vec2::splat(GAP);
         let title = tr("Stream Deck virtuale", "Virtual Stream Deck");
         let window = egui::ViewportBuilder::default()
             .with_title(title)
@@ -1519,10 +1549,10 @@ impl Desk {
                 .frame(egui::Frame::new().fill(p.canvas))
                 .show(ui, |ui| {
                     let from = ui.max_rect().min + Vec2::splat(GAP);
-                    for slot in 0..KEYS {
-                        let (column, row) = seen_at(slot, turns);
-                        let min = from + vec2(column as f32, row as f32) * (SIDE + GAP);
-                        let rect = Rect::from_min_size(min, Vec2::splat(SIDE));
+                    for slot in 0..kind.keys() {
+                        let (column, row) = kind.seen_at(slot, turns);
+                        let min = from + vec2(column as f32, row as f32) * (side + GAP);
+                        let rect = Rect::from_min_size(min, Vec2::splat(side));
                         self.virtual_key(ui, engine, slot, rect);
                     }
                 });
@@ -1590,15 +1620,22 @@ fn turned_on(whole: Rect, [x, y]: [f32; 2], turns: u8) -> Pos2 {
     whole.min + at * whole.size()
 }
 
-/// Column and row of a key as the user sees them, the device turned.
-fn seen_at(slot: usize, turns: u8) -> (usize, usize) {
-    let (column, row) = (slot % 3, slot / 3);
-    match turns {
-        1 => (1 - row, column),
-        2 => (2 - column, 1 - row),
-        3 => (row, 2 - column),
-        _ => (column, row),
-    }
+/// The sign and the name of a slot that is not a key.
+fn extra(slot: Slot) -> Option<(u32, String)> {
+    Some(match slot {
+        Slot::Key(..) => return None,
+        Slot::Dial(i, part) => {
+            let (sign, what) = match part {
+                Dial::Left => (0xE7A7, tr("a sinistra", "to the left")),
+                Dial::Press => (0xE7C9, tr("premuta", "pressed")),
+                Dial::Right => (0xE7A6, tr("a destra", "to the right")),
+            };
+            let dial = i + 1;
+            (sign, tr!("Manopola {dial} {what}", "Dial {dial} {what}"))
+        }
+        Slot::Sensor(0) => (0xE76B, tr("Sensore sinistro", "Left sensor").to_owned()),
+        Slot::Sensor(_) => (0xE76C, tr("Sensore destro", "Right sensor").to_owned()),
+    })
 }
 
 #[cfg(test)]
@@ -1606,28 +1643,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn turned_keys_fill_the_grid() {
-        for turns in 0..4 {
-            let mut seen: Vec<_> = (0..KEYS).map(|s| seen_at(s, turns)).collect();
-            seen.sort_unstable();
-            seen.dedup();
-            assert_eq!(seen.len(), KEYS);
-            let columns = if turns % 2 == 0 { 3 } else { 2 };
-            assert!(seen.iter().all(|(c, r)| *c < columns && *r < 6 / columns));
-        }
-        assert_eq!(seen_at(0, 1), (1, 0));
-    }
-
-    #[test]
     fn the_keys_of_the_photo_turn_as_the_device() {
         let unit = Rect::from_min_size(Pos2::ZERO, Vec2::splat(1.0));
-        let [w, h] = PHOTO.size.map(|v| v as f32);
-        for turns in 0..4 {
-            let places = KEY_AT.map(|[x, y]| turned_on(unit, [x / w, y / h], turns));
+        for (kind, turns) in hub_device::streamdeck::KINDS
+            .iter()
+            .flat_map(|k| (0..4).map(move |t| (k, t)))
+        {
+            let plan = plan::of(kind);
+            let spots = plan.spots[..kind.keys()].iter().map(|s| s.center());
+            let size = plan.size();
+            let places: Vec<Pos2> = spots
+                .map(|p| turned_on(unit, [p.x / size.x, p.y / size.y], turns))
+                .collect();
             for (a, one) in places.iter().enumerate() {
                 assert!(unit.contains(*one));
                 for (b, two) in places.iter().enumerate() {
-                    let (a, b) = (seen_at(a, turns), seen_at(b, turns));
+                    let (a, b) = (kind.seen_at(a, turns), kind.seen_at(b, turns));
                     assert!(a.0 >= b.0 || one.x < two.x);
                     assert!(a.1 >= b.1 || one.y < two.y);
                 }

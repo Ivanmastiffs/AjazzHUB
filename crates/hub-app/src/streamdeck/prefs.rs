@@ -213,10 +213,11 @@ impl Desk {
             ui.horizontal(|ui| {
                 if ui.button(tr("Duplica", "Duplicate")).clicked() {
                     let name = format!("{} 2", profile.name);
-                    state
-                        .config
-                        .profiles
-                        .push(transfer::copy_of(&profile, name));
+                    state.config.profiles.push(transfer::copy_of(
+                        &profile,
+                        name,
+                        state.config.kind,
+                    ));
                 }
                 if ui.button(tr("Esporta…", "Export…")).clicked() {
                     self.choose(Want::ExportProfile(id), Files::SaveOurs, &profile.name);
@@ -299,13 +300,15 @@ impl Desk {
                     .desired_width(180.0),
             );
         });
-        kit::setting_row(ui, tr("Luminosità", "Brightness"), "", |ui| {
-            ui.spacing_mut().slider_width = 150.0;
-            kit::slider(
-                ui,
-                egui::Slider::new(&mut config.brightness, 5..=100).suffix("%"),
-            );
-        });
+        if config.kind.screen.is_some() {
+            kit::setting_row(ui, tr("Luminosità", "Brightness"), "", |ui| {
+                ui.spacing_mut().slider_width = 150.0;
+                kit::slider(
+                    ui,
+                    egui::Slider::new(&mut config.brightness, 5..=100).suffix("%"),
+                );
+            });
+        }
         kit::setting_row(
             ui,
             tr("Orientamento", "Orientation"),

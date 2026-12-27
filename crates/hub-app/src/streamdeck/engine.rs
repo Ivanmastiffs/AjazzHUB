@@ -3,17 +3,19 @@
 //! works on the same state.
 
 use super::audio::{self, Music, Players};
-use super::draw::{Face, Pictures};
+use super::draw::{self, Face, Pictures, Wall};
 use super::host::{self, Host, Seen, Worn};
-use super::model::{Action, Bright, Config, Hold, KEYS, Key, Media, Mixer, Place, PluginAction};
+use super::model::{Action, Bright, Config, Hold, Key, Media, Mixer, Place, PluginAction};
 use super::package::{About, Plugin};
 use super::pc;
 use eframe::egui;
-use hub_device::streamdeck::{self as device, Deck, Keys};
+use hub_device::HidInterface;
+use hub_device::streamdeck::{self as device, Deck, Dial, Input, Keys, Kind, MOST_SLOTS, Slot};
 use hub_i18n::tr;
+use image::{Rgba, RgbaImage, imageops};
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
@@ -89,7 +91,7 @@ pub struct State {
     pub place: Place,
     pub link: Link,
     pub firmware: Option<String>,
-    pub pressed: [bool; KEYS],
+    pub pressed: [bool; MOST_SLOTS],
     pub asleep: bool,
     pub others: Others,
     pub virtual_open: bool,
@@ -123,7 +125,7 @@ impl State {
             config,
             link: Link::Absent,
             firmware: None,
-            pressed: [false; KEYS],
+            pressed: [false; MOST_SLOTS],
             asleep: false,
             others: Others::default(),
             virtual_open: false,
@@ -211,7 +213,8 @@ impl State {
 
     /// The actions of plugins in the place in view.
     pub fn seen(&self) -> Vec<Seen> {
-        let keys = (0..KEYS).filter_map(|s| Some((s, self.config.key(&self.place, s)?.0)));
+        let slots = 0..self.config.kind.slots();
+        let keys = slots.filter_map(|s| Some((s, self.config.key(&self.place, s)?.0)));
         keys.flat_map(|(slot, key)| {
             let alone = matches!(key.action, Action::Plugin(_));
             let state = key.state.min(key.looks.len() - 1);
@@ -248,6 +251,17 @@ impl State {
         }
     }
 
+    /// The part of a picture behind all the keys that is behind this one.
+    fn wall(&self, name: Option<&String>, slot: usize) -> Option<Wall> {
+        let (kind, turns) = (self.config.kind, self.config.turns);
+        let name = name.filter(|_| slot < kind.keys())?;
+        Some(Wall {
+            name: name.clone(),
+            at: kind.seen_at(slot, turns),
+            grid: kind.grid(turns),
+        })
+    }
+
     /// What is on the key at `slot` of the place in view.
     pub fn face(&self, slot: usize) -> Face {
         self.face_in(slot, None)
@@ -255,9 +269,9 @@ impl State {
 
     /// The same in one of its states, whatever the one it is in.
     pub fn face_in(&self, slot: usize, state: Option<usize>) -> Face {
-        let background = self.config.page(&self.place).background.clone();
+        let background = self.config.page(&self.place).background.as_ref();
         let mut face = Face {
-            wall: background.map(|name| (name, slot)),
+            wall: self.wall(background, slot),
             ..Face::default()
         };
         let Some((key, _)) = self.config.key(&self.place, slot) else {
@@ -300,21 +314,41 @@ impl State {
 
     /// What is on the device: the keys, or what it shows while it sleeps.
     fn shown(&self, slot: usize) -> Face {
-        let mut face = if !self.asleep {
-            self.face(slot)
-        } else {
-            Face {
-                wall: self.config.screensaver.clone().map(|name| (name, slot)),
-                ..Face::default()
-            }
-        };
-        // Upside down the picture starts from the other end.
-        if self.config.turns == 2
-            && let Some((_, part)) = &mut face.wall
-        {
-            *part = KEYS - 1 - slot;
+        if !self.asleep {
+            return self.face(slot);
         }
-        face
+        Face {
+            wall: self.wall(self.config.screensaver.as_ref(), slot),
+            ..Face::default()
+        }
+    }
+
+    /// What is on each screen of the device.
+    fn screens(&self) -> Vec<Screen> {
+        let kind = self.config.kind;
+        if kind.screen.is_none() {
+            return Vec::new();
+        }
+        let key = |slot| Screen::Key(slot, Box::new(self.shown(slot)));
+        let mut all: Vec<Screen> = (0..kind.keys()).map(key).collect();
+        if kind.strip.is_some() {
+            all.extend((0..kind.dials).map(|dial| {
+                let parts = [Dial::Left, Dial::Press, Dial::Right];
+                let slots = parts.map(|p| kind.number_of(Slot::Dial(dial, p)));
+                let faces = slots.map(|s| self.shown(s.unwrap_or(usize::MAX)));
+                Screen::Dial(dial, Box::new(faces))
+            }));
+        }
+        if kind.bar.is_some() {
+            let profile = self.config.profile(self.place.profile);
+            let words = match (self.asleep, profile.pages.len()) {
+                (true, _) => String::new(),
+                (false, 1) => profile.name.clone(),
+                (false, n) => format!("{} · {}/{n}", profile.name, self.place.page + 1),
+            };
+            all.push(Screen::Bar(words));
+        }
+        all
     }
 
     /// Some key in view follows the music.
@@ -391,8 +425,137 @@ impl Shared {
     }
 }
 
+/// A screen of the device, and what is on it.
+#[derive(Hash)]
+enum Screen {
+    Key(usize, Box<Face>),
+    /// The part of the strip above a dial: what it does turned to the left,
+    /// pressed, turned to the right.
+    Dial(usize, Box<[Face; 3]>),
+    Bar(String),
+}
+
+impl Screen {
+    fn time(&mut self, pictures: &Pictures, ms: u64) {
+        match self {
+            Screen::Key(_, face) => {
+                face.time(pictures, ms);
+            }
+            Screen::Dial(_, faces) => faces.iter_mut().for_each(|f| {
+                f.time(pictures, ms);
+            }),
+            Screen::Bar(_) => {}
+        }
+    }
+
+    /// What it shows, wherever it is: two equal ones have the same file.
+    fn sum(&self, turns: u8) -> u64 {
+        let mut hasher = DefaultHasher::new();
+        turns.hash(&mut hasher);
+        match self {
+            Screen::Key(_, face) => face.hash(&mut hasher),
+            Screen::Dial(_, faces) => faces.hash(&mut hasher),
+            Screen::Bar(words) => words.hash(&mut hasher),
+        }
+        hasher.finish()
+    }
+
+    /// The file for the device.
+    fn file(&self, kind: &Kind, turns: u8, pictures: &Pictures) -> Vec<u8> {
+        let image = match self {
+            Screen::Key(_, face) => {
+                let (w, h) = kind.screen.unwrap_or((1, 1));
+                let upright = face.paint(pictures, w.min(h) as u32);
+                let turned = match turns {
+                    1 => imageops::rotate270(&upright),
+                    2 => imageops::rotate180(&upright),
+                    3 => imageops::rotate90(&upright),
+                    _ => upright,
+                };
+                on_screen(turned, (w, h), face)
+            }
+            Screen::Dial(_, faces) => {
+                let (w, h) = part_of_strip(kind);
+                let mut out = RgbaImage::from_pixel(w as u32, h as u32, Rgba([0, 0, 0, 255]));
+                for (i, face) in faces.iter().enumerate() {
+                    if face.look.is_none() {
+                        continue;
+                    }
+                    let side = if i == 1 { h * 4 / 5 } else { h * 9 / 20 };
+                    let middle = [w * 7 / 50, w / 2, w * 43 / 50][i];
+                    let (x, y) = (middle - side / 2, (h - side) / 2);
+                    let small = face.paint(pictures, side as u32);
+                    imageops::overlay(&mut out, &small, x as i64, y as i64);
+                }
+                out
+            }
+            Screen::Bar(words) => {
+                let (w, h) = kind.bar.unwrap_or((1, 1));
+                draw::banner(words, w as u32, h as u32)
+            }
+        };
+        let size = (image.width() as usize, image.height() as usize);
+        let rgb = image::DynamicImage::ImageRgba8(image).into_rgb8();
+        let points = kind.mounted(rgb.as_raw(), size);
+        if kind.wants_bitmaps() {
+            return device::bitmap(&points);
+        }
+        let mut out = Vec::new();
+        let (w, h) = (points.size.0 as u32, points.size.1 as u32);
+        let done = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 92).encode(
+            &points.rgb,
+            w,
+            h,
+            image::ExtendedColorType::Rgb8,
+        );
+        if let Err(e) = done {
+            tracing::warn!(error = %e, "stream deck: picture not made");
+        }
+        out
+    }
+
+    fn send(&self, deck: &mut Deck, kind: &Kind, file: &[u8]) -> Result<(), String> {
+        match self {
+            Screen::Key(slot, _) => deck.picture(*slot, file),
+            Screen::Dial(dial, _) => {
+                let size = part_of_strip(kind);
+                deck.strip(dial * size.0, size, file)
+            }
+            Screen::Bar(_) => deck.bar(file),
+        }
+    }
+}
+
+/// The room of a dial on the strip.
+fn part_of_strip(kind: &Kind) -> (usize, usize) {
+    let (w, h) = kind.strip.unwrap_or((1, 1));
+    (w / kind.dials.max(1), h)
+}
+
+/// In the middle of a screen that is not a square, on its own colour.
+fn on_screen(image: RgbaImage, (w, h): (usize, usize), face: &Face) -> RgbaImage {
+    let (w, h) = (w as u32, h as u32);
+    if image.dimensions() == (w, h) {
+        return image;
+    }
+    let [r, g, b] = face.look.as_ref().map_or([0; 3], |l| l.background);
+    let mut out = RgbaImage::from_pixel(w, h, Rgba([r, g, b, 255]));
+    let (x, y) = ((w - image.width()) / 2, (h - image.height()) / 2);
+    imageops::overlay(&mut out, &image, x.into(), y.into());
+    out
+}
+
+/// Each model has its settings in a file of its own.
+fn file_of(first: &Path, kind: &Kind) -> PathBuf {
+    if kind == <&Kind>::default() {
+        return first.to_owned();
+    }
+    first.with_file_name(format!("streamdeck-{}.json", kind.id))
+}
+
 pub enum Event {
-    Keys([bool; KEYS]),
+    /// Something was done on the device.
+    Input(Input),
     /// From the window: one key pressed or released.
     Press(usize, bool),
     /// The device does not answer any more.
@@ -410,7 +573,7 @@ pub struct Engine {
 impl Engine {
     pub fn start(ctx: egui::Context, paths: &hub_core::AppPaths) -> Self {
         let file = paths.streamdeck_file();
-        let config = Config::load(&file).unwrap_or_default();
+        let config = Config::load(&file, Default::default()).unwrap_or_default();
         let host = Host::new(
             paths.streamdeck_plugins_dir(),
             paths.streamdeck_browser_dir(),
@@ -430,12 +593,12 @@ impl Engine {
             tx: tx.clone(),
             file,
             deck: None,
-            shown: Default::default(),
+            shown: HashMap::new(),
             next: 0,
             made: HashMap::new(),
             brightness: None,
-            down: Default::default(),
-            tapped: Default::default(),
+            down: HashMap::new(),
+            tapped: HashMap::new(),
             last: Instant::now(),
             began: Instant::now(),
             chosen: None,
@@ -722,17 +885,19 @@ struct Down {
 struct Work {
     hands: Hands,
     tx: Sender<Event>,
+    /// That of the Mini; the others are beside it.
     file: PathBuf,
     deck: Option<Open>,
-    shown: [Option<Face>; KEYS],
-    /// The key whose turn it is to be sent, if it changed.
+    /// What each screen shows, by its place among them.
+    shown: HashMap<usize, u64>,
+    /// The screen whose turn it is to be sent, if it changed.
     next: usize,
     /// Pictures ready for the device, by what they show.
     made: HashMap<u64, Vec<u8>>,
     brightness: Option<u8>,
-    down: [Option<Down>; KEYS],
+    down: HashMap<usize, Down>,
     /// Pressed once: a second press may follow.
-    tapped: [Option<(Key, Instant)>; KEYS],
+    tapped: HashMap<usize, (Key, Instant)>,
     /// The last time a key was touched.
     last: Instant,
     began: Instant,
@@ -763,17 +928,18 @@ impl Work {
         });
         let mut look_at = Some(Instant::now());
         let (mut check_at, mut front_at) = (Instant::now(), Instant::now());
-        let mut there = None;
+        let mut there: Option<(HidInterface, &'static Kind)> = None;
         while !self.hands.shared.stopping() {
             let mut more = self.show();
             let wait = Duration::from_millis(if more { 0 } else { 15 });
             loop {
                 match rx.recv_timeout(if more { Duration::ZERO } else { wait }) {
-                    Ok(Event::Keys(keys)) => {
-                        for (slot, down) in keys.into_iter().enumerate() {
+                    Ok(Event::Input(Input::Slots(slots))) => {
+                        for (slot, down) in slots {
                             self.touch(slot, down);
                         }
                     }
+                    Ok(Event::Input(Input::Pages(by))) => self.pass(by),
                     Ok(Event::Press(slot, down)) => self.touch(slot, down),
                     Ok(Event::Lost) => {
                         self.deck = None;
@@ -793,10 +959,16 @@ impl Work {
             let now = Instant::now();
             if look_at.is_some_and(|t| t <= now) {
                 look_at = None;
-                there = device::find().unwrap_or_else(|e| {
+                let mut all = device::find().unwrap_or_else(|e| {
                     tracing::warn!(error = %e, "stream deck: devices not listed");
-                    None
+                    Vec::new()
                 });
+                // With more than one, the one there was stays.
+                let same = |(i, _): &(HidInterface, _)| {
+                    there.as_ref().is_some_and(|(t, _)| t.path == i.path)
+                };
+                let at = all.iter().position(same).unwrap_or(0);
+                there = (at < all.len()).then(|| all.swap_remove(at));
                 check_at = now;
             }
             if check_at <= now {
@@ -818,14 +990,17 @@ impl Work {
     }
 
     /// Takes the device, or lets it go.
-    fn check(&mut self, there: Option<&hub_device::HidInterface>) {
+    fn check(&mut self, there: Option<&(HidInterface, &'static Kind)>) {
+        if let Some((_, kind)) = there {
+            self.change_to(kind);
+        }
         let enabled = self.hands.shared.lock().config.enabled;
         let link = match there {
             None => Link::Absent,
             Some(_) if !enabled => Link::Off,
             Some(_) if !device::elgato_program().is_empty() => Link::Elgato,
             Some(_) if self.deck.is_some() => Link::Ours,
-            Some(iface) => match self.open(iface) {
+            Some((iface, kind)) => match self.open(iface, kind) {
                 Ok(()) => Link::Ours,
                 Err(e) => Link::Failed(e),
             },
@@ -840,22 +1015,50 @@ impl Work {
         if state.link != link {
             tracing::info!(?link, "stream deck");
             state.link = link;
-            state.pressed = [false; KEYS];
+            state.pressed = [false; MOST_SLOTS];
             drop(state);
             self.hands.ctx.request_repaint();
         }
     }
 
-    fn open(&mut self, iface: &hub_device::HidInterface) -> Result<(), String> {
-        let mut deck = Deck::open(iface)?;
-        let mut keys = Keys::open(iface)?;
+    /// Takes up the settings of another model, and puts away those there
+    /// were.
+    fn change_to(&mut self, kind: &'static Kind) {
+        if self.hands.shared.lock().config.kind == kind {
+            return;
+        }
+        self.save(true);
+        self.deck = None;
+        let config = Config::load(&file_of(&self.file, kind), kind);
+        let config = config.unwrap_or_else(|| Config::of(kind));
+        {
+            let mut state = self.hands.shared.lock();
+            state.place = config.start();
+            state.config = config;
+            state.pressed = [false; MOST_SLOTS];
+            state.firmware = None;
+            state.asleep = false;
+            state.timers.clear();
+            tracing::info!(model = kind.name, "stream deck");
+        }
+        self.down.clear();
+        self.tapped.clear();
+        self.made.clear();
+        self.chosen = None;
+        self.hands.shared.host.set_kind(kind);
+        self.hands.ctx.request_repaint();
+    }
+
+    fn open(&mut self, iface: &HidInterface, kind: &'static Kind) -> Result<(), String> {
+        let mut deck = Deck::open(iface, kind)?;
+        let mut keys = Keys::open(iface, kind)?;
         self.hands.shared.lock().firmware = deck.firmware();
         let listening = Arc::new(AtomicBool::new(true));
         let (going, tx) = (listening.clone(), self.tx.clone());
         std::thread::spawn(move || {
             while going.load(Ordering::Relaxed) {
                 let event = match keys.read(Duration::from_millis(250)) {
-                    Ok(Some(keys)) => Event::Keys(keys),
+                    Ok(Some(input)) => Event::Input(input),
                     Ok(None) => continue,
                     Err(_) => Event::Lost,
                 };
@@ -866,7 +1069,7 @@ impl Work {
             }
         });
         self.deck = Some(Open { deck, listening });
-        self.shown = Default::default();
+        self.shown.clear();
         self.brightness = None;
         self.last = Instant::now();
         Ok(())
@@ -879,13 +1082,13 @@ impl Work {
             return false;
         };
         let shared = &self.hands.shared;
-        let (mut faces, turns, brightness): ([Face; KEYS], u8, u8) = {
+        let (mut screens, kind, turns, brightness) = {
             let state = shared.lock();
             // Asleep with nothing to show, it is dark.
             let dark = state.asleep && state.config.screensaver.is_none();
             let brightness = if dark { 0 } else { state.config.brightness };
-            let faces = std::array::from_fn(|slot| state.shown(slot));
-            (faces, state.config.turns, brightness)
+            let config = &state.config;
+            (state.screens(), config.kind, config.turns, brightness)
         };
         let mut sent = Ok(());
         if self.brightness != Some(brightness) {
@@ -893,38 +1096,30 @@ impl Work {
             self.brightness = Some(brightness);
         }
         let ms = self.began.elapsed().as_millis() as u64;
-        for face in &mut faces {
-            face.time(&shared.pictures, ms);
+        for screen in &mut screens {
+            screen.time(&shared.pictures, ms);
         }
-        let old = |slot: &usize| self.shown[*slot].as_ref() != Some(&faces[*slot]);
-        let mut old = (0..KEYS).map(|i| (i + self.next) % KEYS).filter(old);
+        let sums: Vec<u64> = screens.iter().map(|s| s.sum(turns)).collect();
+        let n = screens.len();
+        let old = |i: &usize| self.shown.get(i) != Some(&sums[*i]);
+        let mut old = (0..n).map(|i| (i + self.next) % n).filter(old);
         let (first, more) = (old.next(), old.next().is_some());
-        if let Some(slot) = first
+        if let Some(i) = first
             && sent.is_ok()
         {
-            let face = &faces[slot];
-            let mut hasher = DefaultHasher::new();
-            (face, turns).hash(&mut hasher);
             // Enough for the animations of a page.
             if self.made.len() > 900 {
                 self.made.clear();
             }
-            let file = self.made.entry(hasher.finish()).or_insert_with(|| {
-                let side = device::SIDE as u32;
-                let upright = face.paint(&shared.pictures, side);
-                let turned = match turns {
-                    1 => image::imageops::rotate270(&upright),
-                    2 => image::imageops::rotate180(&upright),
-                    3 => image::imageops::rotate90(&upright),
-                    _ => upright,
-                };
-                let rgb = image::DynamicImage::ImageRgba8(turned).into_rgb8();
-                device::bitmap(rgb.as_raw())
-            });
-            sent = open.deck.picture(slot, file);
-            // The keys after it have their turn first the next time.
-            self.next = slot + 1;
-            self.shown[slot] = Some(faces[slot].clone());
+            let screen = &screens[i];
+            let file = self
+                .made
+                .entry(sums[i])
+                .or_insert_with(|| screen.file(kind, turns, &shared.pictures));
+            sent = screen.send(&mut open.deck, kind, file);
+            // Those after it have their turn first the next time.
+            self.next = i + 1;
+            self.shown.insert(i, sums[i]);
         }
         if let Err(e) = sent {
             tracing::warn!(error = %e, "stream deck: picture not sent");
@@ -935,8 +1130,19 @@ impl Work {
         more
     }
 
+    /// A finger passed over the strip.
+    fn pass(&mut self, by: isize) {
+        self.last = Instant::now();
+        let mut state = self.hands.shared.lock();
+        if !std::mem::take(&mut state.asleep) {
+            state.turn_page(by);
+        }
+        drop(state);
+        self.hands.ctx.request_repaint();
+    }
+
     fn touch(&mut self, slot: usize, down: bool) {
-        if slot >= KEYS {
+        if slot >= MOST_SLOTS {
             return;
         }
         let shared = self.hands.shared.clone();
@@ -965,8 +1171,9 @@ impl Work {
             // Down for as long as the key is.
             Action::Hotkey { keys } if keys.len() == 1 => pc::shortcut(keys[0], true),
             Action::Logic { steps } => {
-                let second = self.tapped[slot].take_if(|(k, _)| k.id == key.id);
-                if second.is_some()
+                let same = |(k, _): &(Key, Instant)| k.id == key.id;
+                if self.tapped.get(&slot).is_some_and(same)
+                    && self.tapped.remove(&slot).is_some()
                     && let Some(step) = &steps[1]
                 {
                     self.hands.act(key.id, (**step).clone());
@@ -979,15 +1186,12 @@ impl Work {
             Action::Plugin(p) => self.hands.plugin_key(p.id, true),
             action => self.hands.act(key.id, action.clone()),
         }
-        self.down[slot] = Some(Down {
-            key,
-            since: Instant::now(),
-            done,
-        });
+        let since = Instant::now();
+        self.down.insert(slot, Down { key, since, done });
     }
 
     fn release(&mut self, slot: usize) {
-        let Some(down) = self.down[slot].take() else {
+        let Some(down) = self.down.remove(&slot) else {
             return;
         };
         let key = down.key;
@@ -997,7 +1201,7 @@ impl Work {
             Action::Plugin(p) => self.hands.plugin_key(p.id, false),
             Action::Logic { steps } => {
                 if steps[1].is_some() {
-                    self.tapped[slot] = Some((key, Instant::now()));
+                    self.tapped.insert(slot, (key, Instant::now()));
                 } else if let Some(step) = &steps[0] {
                     self.hands.act(key.id, (**step).clone());
                 }
@@ -1013,7 +1217,7 @@ impl Work {
     /// Long presses, and presses no second one followed.
     fn hold(&mut self) {
         let hands = &self.hands;
-        for down in self.down.iter_mut().flatten().filter(|d| !d.done) {
+        for down in self.down.values_mut().filter(|d| !d.done) {
             let held = down.since.elapsed();
             let id = down.key.id;
             match &down.key.action {
@@ -1038,14 +1242,16 @@ impl Work {
                 _ => {}
             }
         }
-        for tapped in &mut self.tapped {
-            if let Some((key, _)) = tapped.take_if(|(_, at)| at.elapsed() >= DOUBLE)
+        self.tapped.retain(|_, (key, at)| {
+            let waits = at.elapsed() < DOUBLE;
+            if !waits
                 && let Action::Logic { steps } = &key.action
                 && let Some(step) = &steps[0]
             {
                 hands.act(key.id, (**step).clone());
             }
-        }
+            waits
+        });
     }
 
     /// Timers that run out, warnings that go away, sleep.
@@ -1139,7 +1345,7 @@ impl Work {
             state.changed = None;
             state.config.clone()
         };
-        if let Err(e) = config.save(&self.file) {
+        if let Err(e) = config.save(&file_of(&self.file, config.kind)) {
             let words = tr("Tasti non salvati", "Keys not saved");
             self.hands.shared.lock().trouble = Some(format!("{words}: {e}"));
         }
@@ -1258,17 +1464,96 @@ mod tests {
             tx: mpsc::channel().0,
             file: PathBuf::new(),
             deck: None,
-            shown: Default::default(),
+            shown: HashMap::new(),
             next: 0,
             made: HashMap::new(),
             brightness: None,
-            down: Default::default(),
-            tapped: Default::default(),
+            down: HashMap::new(),
+            tapped: HashMap::new(),
             last: Instant::now(),
             began: Instant::now(),
             chosen: None,
             seen: Vec::new(),
         }
+    }
+
+    #[test]
+    fn each_model_has_its_screens_and_its_file() {
+        let pictures = Pictures::new(std::env::temp_dir().join("hub-deck-none"));
+        for kind in &device::KINDS {
+            let mut config = Config::of(kind);
+            let place = config.start();
+            for slot in 0..kind.slots() {
+                config.put(&place, slot, key(Action::Sleep));
+            }
+            config.turns = 1;
+            let hands = hands(config);
+            let screens = hands.shared.lock().screens();
+            let strip = if kind.strip.is_some() { kind.dials } else { 0 };
+            let bar = usize::from(kind.bar.is_some());
+            let keys = if kind.screen.is_some() {
+                kind.keys()
+            } else {
+                0
+            };
+            assert_eq!(screens.len(), keys + strip + bar, "{}", kind.name);
+            for screen in &screens {
+                let file = screen.file(kind, 1, &pictures);
+                let seen = image::load_from_memory(&file).unwrap();
+                let size = (seen.width() as usize, seen.height() as usize);
+                let want = match screen {
+                    Screen::Key(..) => kind.screen.unwrap(),
+                    Screen::Dial(..) => part_of_strip(kind),
+                    Screen::Bar(_) => kind.bar.unwrap(),
+                };
+                // On its side, it is as tall as it was wide.
+                assert!(size == want || size == (want.1, want.0), "{}", kind.name);
+                assert!(seen.into_rgb8().pixels().any(|p| p[0] > 100));
+            }
+        }
+        let first = Path::new("a").join("streamdeck.json");
+        assert_eq!(file_of(&first, Default::default()), first);
+        let xl = file_of(&first, Kind::with_id("xl").unwrap());
+        assert_eq!(xl, Path::new("a").join("streamdeck-xl.json"));
+    }
+
+    #[test]
+    fn another_model_leaves_the_keys_of_the_first() {
+        let folder = std::env::temp_dir().join(format!("hub-kinds-{}", Config::default().first));
+        let mut config = Config::default();
+        let place = config.start();
+        config.put(&place, 5, key(Action::Sleep));
+        let hands = hands(config.clone());
+        let mut work = work(&hands);
+        work.file = folder.join("streamdeck.json");
+        hands.shared.lock().changed();
+        work.change_to(Kind::with_id("plus").unwrap());
+        assert!(hands.shared.lock().config.key(&place, 5).is_none());
+        {
+            let mut state = hands.shared.lock();
+            let place = state.config.start();
+            let kind = state.config.kind;
+            let press = kind.number_of(Slot::Dial(3, Dial::Press)).unwrap();
+            state.config.put(&place, press, key(Action::NextPage));
+            state.config.profiles[0].pages.push(Page::default());
+            state.changed();
+            drop(state);
+            // A dial works as a key does; a finger on the strip turns pages.
+            work.touch(press, true);
+            work.touch(press, false);
+            std::thread::sleep(Duration::from_millis(80));
+            assert_eq!(hands.shared.lock().place.page, 1);
+            work.pass(-1);
+            assert_eq!(hands.shared.lock().place.page, 0);
+        }
+        work.change_to(Default::default());
+        assert_eq!(hands.shared.lock().config, config);
+        work.change_to(Kind::with_id("plus").unwrap());
+        let state = hands.shared.lock();
+        assert_eq!(state.config.profiles[0].pages[0].keys.len(), 1);
+        drop(state);
+        assert!(folder.join("streamdeck-plus.json").exists());
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]
@@ -1361,13 +1646,22 @@ mod tests {
     #[test]
     #[ignore = "draws on the device"]
     fn pictures_go_fast_enough() {
-        let iface = device::find().unwrap().expect("a device");
-        let mut deck = Deck::open(&iface).unwrap();
-        let side = device::SIDE;
+        let (iface, kind) = device::find().unwrap().pop().expect("a device");
+        let mut deck = Deck::open(&iface, kind).unwrap();
+        let pictures = Pictures::new(std::env::temp_dir().join("hub-deck-none"));
         let began = Instant::now();
         for i in 0..60 {
-            let rgb = vec![(i * 4) as u8; side * side * 3];
-            deck.picture(i % KEYS, &device::bitmap(&rgb)).unwrap();
+            let look = Look {
+                background: [i * 4; 3],
+                ..Look::default()
+            };
+            let face = Face {
+                look: Some(look),
+                ..Face::default()
+            };
+            let screen = Screen::Key(usize::from(i) % kind.keys(), Box::new(face));
+            let file = screen.file(kind, 0, &pictures);
+            screen.send(&mut deck, kind, &file).unwrap();
         }
         println!("{} ms for each picture", began.elapsed().as_millis() / 60);
         deck.show_logo().unwrap();
