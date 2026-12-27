@@ -1,8 +1,8 @@
-# Contributing to AJAZZ HUB
+# Contributing to Cygnus
 
 Thanks for helping! The most useful contribution is **support for another AJAZZ device**. Fixes, translations and UI improvements are welcome too.
 
-> AJAZZ HUB is an unofficial project, not affiliated with AJAZZ. See [NOTICE](NOTICE).
+> Cygnus is an unofficial project, not affiliated with AJAZZ. See [NOTICE](NOTICE).
 
 ## Ground rules
 
@@ -37,13 +37,13 @@ Merged changes reach users only with a new release:
 
 1. Raise `version` in `Cargo.toml`.
 2. Run `installer\build-installer.ps1`.
-3. Publish a GitHub release tagged `v<version>` with `AJAZZ-HUB-Setup-<version>.exe` attached. Keep both names exactly like this: the app looks for them.
+3. Publish a GitHub release tagged `v<version>` with both setups attached: `Cygnus-Setup-<version>.exe` and `AJAZZ-HUB-Setup-<version>.exe`. They are the same file: versions up to 1.0.9, when the app was called AJAZZ HUB, update only from the second. Keep the tag and both names exactly like this: the app looks for them.
 
 ## Reporting a bug or requesting a device
 
 Open an issue with:
 - device model and connection (cable / 2.4 GHz / Bluetooth)
-- AJAZZ HUB version and Windows version
+- Cygnus version and Windows version
 - what happened and what you expected
 - for a new device: VID/PID (Device Manager → Details → Hardware IDs)
 

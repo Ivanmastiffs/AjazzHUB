@@ -1,12 +1,16 @@
 //! What the setup does on disk: per-user install, no administrator rights.
 //!
-//! - program:   %LOCALAPPDATA%\Programs\AJAZZ HUB, or a folder the user picks
-//!   (ajazz-hub.exe, uninstall.exe)
+//! - program:   %LOCALAPPDATA%\Programs\Cygnus, or a folder the user picks
+//!   (cygnus.exe, uninstall.exe)
 //! - shortcuts: Start menu, desktop (optional)
 //! - uninstall: Settings > App > App installate (HKCU entry)
 //!
-//! Settings, profiles and pictures (%APPDATA%\AjazzHub, %LOCALAPPDATA%\AjazzHub)
+//! Settings, profiles and pictures (%APPDATA%\Cygnus, %LOCALAPPDATA%\Cygnus)
 //! survive a reinstall; the uninstaller removes them with everything else.
+//!
+//! Up to 1.0.9 the app was called AJAZZ HUB, its program ajazz-hub.exe and
+//! its folders AjazzHub: an update or a new install brings all of it to the
+//! new name (see [`update_renamed`] and [`carry_over`]).
 //!
 //! The setup is this program with the app appended: the app compressed
 //! (raw deflate), then its size, the compressed size (u64 LE each) and
@@ -24,14 +28,21 @@ use hub_i18n::tr;
 
 pub const MAGIC: &[u8; 8] = b"AJZHUBPK";
 const TRAILER: usize = 8 + 8 + 8;
-pub const APP_EXE: &str = "ajazz-hub.exe";
+pub const APP_EXE: &str = "cygnus.exe";
+const OLD_EXE: &str = "ajazz-hub.exe";
 const UNINSTALLER: &str = "uninstall.exe";
-const NAME: &str = "AJAZZ HUB";
-const UNINSTALL_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\AjazzHub";
+const NAME: &str = "Cygnus";
+const OLD_NAME: &str = "AJAZZ HUB";
+const UNINSTALL_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Cygnus";
+const OLD_UNINSTALL_KEY: &str =
+    r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\AjazzHub";
 const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
-const NOTIFICATION_KEY: &str = r"HKCU\Software\Classes\AppUserModelId\AjazzHub";
+const NOTIFICATION_KEY: &str = r"HKCU\Software\Classes\AppUserModelId\Cygnus";
+const OLD_NOTIFICATION_KEY: &str = r"HKCU\Software\Classes\AppUserModelId\AjazzHub";
 /// Written by Windows the first time the app shows a notification.
 const NOTIFICATION_SETTINGS_KEY: &str =
+    r"HKCU\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\Cygnus";
+const OLD_NOTIFICATION_SETTINGS_KEY: &str =
     r"HKCU\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\AjazzHub";
 /// No console window flashing when a helper runs.
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -82,7 +93,22 @@ fn standard_dir() -> PathBuf {
 /// Where the program goes unless the user picks another folder: where it
 /// already is, else the usual folder.
 pub fn default_dir() -> PathBuf {
-    previous_location().unwrap_or_else(standard_dir)
+    location_in(UNINSTALL_KEY)
+        .or_else(|| location_in(OLD_UNINSTALL_KEY).map(|dir| renamed(&dir)))
+        .unwrap_or_else(standard_dir)
+}
+
+/// A program folder with the app's old name becomes the one next to it with
+/// the new name; any other stays.
+fn renamed(dir: &Path) -> PathBuf {
+    if dir
+        .file_name()
+        .is_some_and(|n| n.eq_ignore_ascii_case(OLD_NAME))
+    {
+        dir.with_file_name(NAME)
+    } else {
+        dir.to_path_buf()
+    }
 }
 
 /// The program's own folder inside the one the user picked.
@@ -111,16 +137,39 @@ fn known_folder(id: &windows::core::GUID) -> Option<PathBuf> {
     }
 }
 
-fn start_menu_link() -> PathBuf {
+fn start_menu_link(name: &str) -> PathBuf {
     known_folder(&windows::Win32::UI::Shell::FOLDERID_Programs)
         .unwrap_or_else(|| env_dir("APPDATA").join(r"Microsoft\Windows\Start Menu\Programs"))
-        .join(format!("{NAME}.lnk"))
+        .join(format!("{name}.lnk"))
 }
 
-fn desktop_link() -> PathBuf {
+fn desktop_link(name: &str) -> PathBuf {
     known_folder(&windows::Win32::UI::Shell::FOLDERID_Desktop)
         .unwrap_or_else(|| env_dir("USERPROFILE").join("Desktop"))
-        .join(format!("{NAME}.lnk"))
+        .join(format!("{name}.lnk"))
+}
+
+/// Every shortcut the setup may have made, under either name.
+fn all_links() -> [PathBuf; 4] {
+    [
+        start_menu_link(NAME),
+        desktop_link(NAME),
+        start_menu_link(OLD_NAME),
+        desktop_link(OLD_NAME),
+    ]
+}
+
+/// After an update: a shortcut with the old name becomes one with the new
+/// name. One the user removed does not come back.
+fn rename_links(exe: &Path, dir: &Path) {
+    for (old, new) in [
+        (start_menu_link(OLD_NAME), start_menu_link(NAME)),
+        (desktop_link(OLD_NAME), desktop_link(NAME)),
+    ] {
+        if old.exists() && create_shortcut(&new, exe, dir).is_ok() {
+            let _ = fs::remove_file(old);
+        }
+    }
 }
 
 fn quiet(program: &str) -> Command {
@@ -157,10 +206,15 @@ fn reg_set(name: &str, kind: &str, value: &str) -> Result<(), String> {
     }
 }
 
-/// Program folder of an earlier install, as its uninstall entry says.
+/// Program folder of an earlier install, whatever the app's name was.
 fn previous_location() -> Option<PathBuf> {
+    location_in(UNINSTALL_KEY).or_else(|| location_in(OLD_UNINSTALL_KEY))
+}
+
+/// Program folder written in one uninstall entry.
+fn location_in(key: &str) -> Option<PathBuf> {
     let out = Command::new("reg")
-        .args(["query", UNINSTALL_KEY, "/v", "InstallLocation"])
+        .args(["query", key, "/v", "InstallLocation"])
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .creation_flags(CREATE_NO_WINDOW)
@@ -172,9 +226,11 @@ fn previous_location() -> Option<PathBuf> {
     (!value.is_empty()).then(|| PathBuf::from(value))
 }
 
-/// Closes a running AJAZZ HUB, which would lock its executable.
+/// Closes a running Cygnus, which would lock its executable.
 fn close_app() {
-    let _ = quiet("taskkill").args(["/IM", APP_EXE, "/F"]).status();
+    for exe in [APP_EXE, OLD_EXE] {
+        let _ = quiet("taskkill").args(["/IM", exe, "/F"]).status();
+    }
     std::thread::sleep(Duration::from_millis(400));
 }
 
@@ -227,6 +283,15 @@ impl Image {
         }
     }
 
+    /// The app, unpacked.
+    fn app(&self) -> Result<Vec<u8>, String> {
+        let (packed, raw_len) = self.payload.as_ref().ok_or(damaged())?;
+        miniz_oxide::inflate::decompress_to_vec_with_limit(packed, raw_len + 1)
+            .ok()
+            .filter(|app| app.len() == *raw_len)
+            .ok_or_else(|| damaged().to_owned())
+    }
+
     /// Size of the installed program, in bytes.
     pub fn installed_size(&self) -> usize {
         self.payload.as_ref().map_or(0, |(_, raw)| *raw) + self.program.len()
@@ -250,7 +315,8 @@ pub fn install(image: Arc<Image>, options: Options, shared: Shared) {
 }
 
 fn install_steps(image: &Image, options: Options, shared: &Shared) -> Result<(), String> {
-    let (packed, raw_len) = image.payload.as_ref().ok_or(damaged())?;
+    // Nothing is touched by a setup without the app.
+    image.payload.as_ref().ok_or(damaged())?;
     let dest = options.dest.clone();
     let exe = dest.join(APP_EXE);
 
@@ -266,14 +332,16 @@ fn install_steps(image: &Image, options: Options, shared: &Shared) -> Result<(),
             "Removing the previous version…",
         ),
     );
+    let old = location_in(OLD_UNINSTALL_KEY);
     let mut folders = vec![dest.clone()];
-    folders.extend(previous_location());
+    folders.extend(location_in(UNINSTALL_KEY));
+    folders.extend(old.clone());
     for folder in folders {
-        if folder.join(APP_EXE).exists() {
+        if folder.join(APP_EXE).exists() || folder.join(OLD_EXE).exists() {
             remove_dir(&folder)?;
         }
     }
-    for link in [start_menu_link(), desktop_link()] {
+    for link in all_links() {
         let _ = fs::remove_file(link);
     }
     let _ = reg(&["delete", UNINSTALL_KEY, "/f"]);
@@ -283,11 +351,7 @@ fn install_steps(image: &Image, options: Options, shared: &Shared) -> Result<(),
         0.15,
         tr("Estrazione dei file…", "Extracting files…"),
     );
-    let app = miniz_oxide::inflate::decompress_to_vec_with_limit(packed, raw_len + 1)
-        .map_err(|_| damaged().to_owned())?;
-    if app.len() != *raw_len {
-        return Err(damaged().to_owned());
-    }
+    let app = image.app()?;
     fs::create_dir_all(&dest).map_err(|e| {
         hub_i18n::tr!(
             "Impossibile creare la cartella: {e}",
@@ -310,6 +374,8 @@ fn install_steps(image: &Image, options: Options, shared: &Shared) -> Result<(),
         }
     }
     fs::write(dest.join(UNINSTALLER), &image.program).map_err(|e| cannot_write(UNINSTALLER, &e))?;
+    hub_core::paths::adopt_old_folders(Duration::from_secs(2));
+    carry_over(old.as_deref(), &exe);
     // The language chosen in the setup; the rest of the settings stay.
     set_app_language(options.language);
 
@@ -318,7 +384,7 @@ fn install_steps(image: &Image, options: Options, shared: &Shared) -> Result<(),
         0.85,
         tr("Creazione dei collegamenti…", "Creating shortcuts…"),
     );
-    create_shortcut(&start_menu_link(), &exe, &dest).map_err(|e| {
+    create_shortcut(&start_menu_link(NAME), &exe, &dest).map_err(|e| {
         hub_i18n::tr!(
             "Impossibile creare il collegamento nel menu Start: {e}",
             "Cannot create the Start menu shortcut: {e}"
@@ -326,7 +392,7 @@ fn install_steps(image: &Image, options: Options, shared: &Shared) -> Result<(),
     })?;
     // The desktop one is a convenience: without it the install still goes on.
     if options.desktop_shortcut
-        && let Err(e) = create_shortcut(&desktop_link(), &exe, &dest)
+        && let Err(e) = create_shortcut(&desktop_link(NAME), &exe, &dest)
     {
         eprintln!("desktop shortcut: {e}");
     }
@@ -339,7 +405,15 @@ fn install_steps(image: &Image, options: Options, shared: &Shared) -> Result<(),
             "Registering in Windows apps…",
         ),
     );
-    let size_kb = ((app.len() + image.program.len()) / 1024).to_string();
+    register(&dest, app.len() + image.program.len())?;
+    report(shared, 1.0, tr("Completato", "Completed"));
+    Ok(())
+}
+
+/// The entry in Windows' list of apps.
+fn register(dest: &Path, size: usize) -> Result<(), String> {
+    let exe = dest.join(APP_EXE);
+    let size_kb = (size / 1024).to_string();
     let uninstall = format!("\"{}\" --uninstall", dest.join(UNINSTALLER).display());
     reg_set("DisplayName", "REG_SZ", NAME)?;
     reg_set("DisplayVersion", "REG_SZ", env!("CARGO_PKG_VERSION"))?;
@@ -349,9 +423,33 @@ fn install_steps(image: &Image, options: Options, shared: &Shared) -> Result<(),
     reg_set("UninstallString", "REG_SZ", &uninstall)?;
     reg_set("EstimatedSize", "REG_DWORD", &size_kb)?;
     reg_set("NoModify", "REG_DWORD", "1")?;
-    reg_set("NoRepair", "REG_DWORD", "1")?;
-    report(shared, 1.0, tr("Completato", "Completed"));
-    Ok(())
+    reg_set("NoRepair", "REG_DWORD", "1")
+}
+
+/// What Windows keeps about the app under its old name, brought to `exe`:
+/// start with Windows and the links of Elgato's store, each only if it was
+/// on. `old` is the folder the app was in.
+fn carry_over(old: Option<&Path>, exe: &Path) {
+    if reg(&["query", RUN_KEY, "/v", OLD_NAME]) {
+        // As written by autostart.rs.
+        let command = format!("\"{}\" --autostart", exe.display());
+        if reg(&[
+            "add", RUN_KEY, "/v", NAME, "/t", "REG_SZ", "/d", &command, "/f",
+        ]) {
+            let _ = reg(&["delete", RUN_KEY, "/v", OLD_NAME, "/f"]);
+        }
+    }
+    if let Some(old) = old {
+        crate::takeover::pass_on(&old.join(OLD_EXE), exe);
+    }
+    // Written again by the app under the new name.
+    for key in [
+        OLD_NOTIFICATION_KEY,
+        OLD_NOTIFICATION_SETTINGS_KEY,
+        OLD_UNINSTALL_KEY,
+    ] {
+        let _ = reg(&["delete", key, "/f"]);
+    }
 }
 
 /// Replaces the app in `dir` with the one in this setup, once the app's
@@ -362,7 +460,13 @@ fn install_steps(image: &Image, options: Options, shared: &Shared) -> Result<(),
 /// Without an app in `dir` it was asked by a copy that was never installed:
 /// the app is installed there, and the setup's window opens if that fails.
 pub fn update(dir: &Path, app: u32) {
+    // Started from the app's folder, which this would keep from being removed.
+    let _ = std::env::set_current_dir(std::env::temp_dir());
     wait_for_exit(app);
+    if !dir.join(APP_EXE).exists() && dir.join(OLD_EXE).exists() {
+        update_renamed(dir);
+        return;
+    }
     if !dir.join(APP_EXE).exists() {
         let options = Options {
             desktop_shortcut: false,
@@ -394,6 +498,83 @@ pub fn update(dir: &Path, app: u32) {
         .spawn();
 }
 
+/// The update from AJAZZ HUB: the app under its new name, and all that
+/// pointed to the old one. Nothing of the old app goes before the new one is
+/// in place; if that fails the old one is started again.
+fn update_renamed(old: &Path) {
+    let start = |exe: PathBuf, argument: &str| {
+        let _ = Command::new(&exe)
+            .arg(argument)
+            .current_dir(exe.parent().unwrap_or(old))
+            .creation_flags(DETACHED_PROCESS)
+            .spawn();
+    };
+    let placed = Image::read().and_then(|image| {
+        let app = image.app()?;
+        let dir = place_renamed(old, &app, &image.program)?;
+        Ok((dir, app.len() + image.program.len()))
+    });
+    let Ok((dir, size)) = placed else {
+        start(old.join(OLD_EXE), "--update-failed");
+        return;
+    };
+    let exe = dir.join(APP_EXE);
+    let _ = register(&dir, size);
+    rename_links(&exe, &dir);
+    carry_over(Some(old), &exe);
+    remove_renamed(old, &dir);
+    // This setup runs from the old data folder: the app moves that one, once
+    // this has ended.
+    hub_core::paths::adopt_old_folders(Duration::ZERO);
+    start(exe, "--updated");
+}
+
+/// Writes the app and its uninstaller in the folder with the new name, or in
+/// `old` itself if that cannot be. Returns the folder.
+fn place_renamed(old: &Path, app: &[u8], uninstaller: &[u8]) -> Result<PathBuf, String> {
+    let write = |dir: &Path| {
+        fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        for (name, bytes) in [(UNINSTALLER, uninstaller), (APP_EXE, app)] {
+            let path = dir.join(name);
+            if path.exists() {
+                swap_file(&path, bytes)?;
+            } else if let Err(e) = fs::write(&path, bytes) {
+                let _ = fs::remove_file(&path);
+                return Err(cannot_write(name, &e));
+            }
+        }
+        Ok(())
+    };
+    let new = renamed(old);
+    if new != old {
+        if write(&new).is_ok() {
+            return Ok(new);
+        }
+        let _ = fs::remove_file(new.join(UNINSTALLER));
+        let _ = fs::remove_dir(&new);
+    }
+    write(old).map(|()| old.to_path_buf())
+}
+
+/// Removes the old app's files, and its folder if nothing else is in it.
+fn remove_renamed(old: &Path, new: &Path) {
+    let mut files = vec![old.join(OLD_EXE)];
+    if old != new {
+        files.push(old.join(UNINSTALLER));
+    }
+    for file in files {
+        for _ in 0..10 {
+            if fs::remove_file(&file).is_ok() || !file.exists() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(300));
+        }
+    }
+    if old != new {
+        let _ = fs::remove_dir(old);
+    }
+}
+
 /// The app closes on its own right after starting the setup; it is ended
 /// if it has not after a while.
 fn wait_for_exit(pid: u32) {
@@ -420,12 +601,7 @@ fn wait_for_exit(pid: u32) {
 /// The new app and uninstaller in place of the old ones. Returns their size.
 fn update_files(dir: &Path) -> Result<usize, String> {
     let image = Image::read()?;
-    let (packed, raw_len) = image.payload.as_ref().ok_or(damaged())?;
-    let app = miniz_oxide::inflate::decompress_to_vec_with_limit(packed, raw_len + 1)
-        .map_err(|_| damaged().to_owned())?;
-    if app.len() != *raw_len {
-        return Err(damaged().to_owned());
-    }
+    let app = image.app()?;
     swap_file(&dir.join(APP_EXE), &app)?;
     // The old uninstaller works too: not a reason to give the update up.
     let _ = swap_file(&dir.join(UNINSTALLER), &image.program);
@@ -546,11 +722,7 @@ pub fn uninstall(shared: Shared) {
 }
 
 fn uninstall_steps(shared: &Shared) -> Result<(), String> {
-    report(
-        shared,
-        0.05,
-        tr("Chiusura di AJAZZ HUB…", "Closing AJAZZ HUB…"),
-    );
+    report(shared, 0.05, tr("Chiusura di Cygnus…", "Closing Cygnus…"));
     close_app();
 
     report(
@@ -558,11 +730,13 @@ fn uninstall_steps(shared: &Shared) -> Result<(), String> {
         0.2,
         tr("Rimozione dei collegamenti…", "Removing shortcuts…"),
     );
-    for link in [start_menu_link(), desktop_link()] {
+    for link in all_links() {
         let _ = fs::remove_file(link);
     }
     // Start with Windows and the notification sender, both written by the app.
-    let _ = reg(&["delete", RUN_KEY, "/v", NAME, "/f"]);
+    for name in [NAME, OLD_NAME] {
+        let _ = reg(&["delete", RUN_KEY, "/v", name, "/f"]);
+    }
     let _ = reg(&["delete", NOTIFICATION_KEY, "/f"]);
     let _ = reg(&["delete", NOTIFICATION_SETTINGS_KEY, "/f"]);
 
@@ -582,8 +756,10 @@ fn uninstall_steps(shared: &Shared) -> Result<(), String> {
             "Removing settings and data…",
         ),
     );
-    remove_dir(&env_dir("APPDATA").join("AjazzHub"))?;
-    remove_dir(&env_dir("LOCALAPPDATA").join("AjazzHub"))?;
+    for id in [hub_core::APP_ID, hub_core::OLD_APP_ID] {
+        remove_dir(&env_dir("APPDATA").join(id))?;
+        remove_dir(&env_dir("LOCALAPPDATA").join(id))?;
+    }
 
     report(
         shared,
@@ -609,7 +785,7 @@ pub fn relaunch_from_temp() -> bool {
     if exe.parent().is_some_and(|p| p.starts_with(&temp)) {
         return false;
     }
-    let copy = temp.join("ajazz-hub-uninstall.exe");
+    let copy = temp.join("cygnus-uninstall.exe");
     if fs::copy(&exe, &copy).is_err() {
         return false;
     }
@@ -642,8 +818,50 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_app_with_the_old_name_gives_way_to_the_new_one() {
+        let root = std::env::temp_dir().join(format!("cygnus-renamed-{}", std::process::id()));
+        let old = root.join(OLD_NAME);
+        let fill = |dir: &Path| {
+            fs::create_dir_all(dir).unwrap();
+            fs::write(dir.join(OLD_EXE), b"old").unwrap();
+            fs::write(dir.join(UNINSTALLER), b"old").unwrap();
+        };
+        fill(&old);
+        let new = place_renamed(&old, b"app", b"un").unwrap();
+        assert_eq!(new, root.join(NAME));
+        assert_eq!(fs::read(old.join(OLD_EXE)).unwrap(), b"old", "still whole");
+        remove_renamed(&old, &new);
+        assert!(!old.exists());
+        assert_eq!(fs::read(new.join(APP_EXE)).unwrap(), b"app");
+        assert_eq!(fs::read(new.join(UNINSTALLER)).unwrap(), b"un");
+        fs::remove_dir_all(&new).unwrap();
+
+        // Something of the user's in the folder stays.
+        fill(&old);
+        fs::write(old.join("mine.txt"), b"mine").unwrap();
+        let new = place_renamed(&old, b"app", b"un").unwrap();
+        remove_renamed(&old, &new);
+        assert_eq!(fs::read_dir(&old).unwrap().count(), 1);
+        fs::remove_dir_all(&new).unwrap();
+
+        // The new folder cannot be made: the app stays in its own.
+        fill(&old);
+        fs::write(root.join(NAME), b"a file").unwrap();
+        assert_eq!(place_renamed(&old, b"app", b"un").unwrap(), old);
+        remove_renamed(&old, &old);
+        assert!(old.join(APP_EXE).exists() && !old.join(OLD_EXE).exists());
+        assert_eq!(fs::read(old.join(UNINSTALLER)).unwrap(), b"un");
+
+        // A folder the user named stays where it is.
+        let own = root.join("Tools");
+        fill(&own);
+        assert_eq!(place_renamed(&own, b"app", b"un").unwrap(), own);
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
     fn swapped_files_leave_nothing_behind_and_survive_a_failure() {
-        let dir = std::env::temp_dir().join(format!("ajazz-hub-swap-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("cygnus-swap-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let exe = dir.join(APP_EXE);
         fs::write(&exe, b"old").unwrap();

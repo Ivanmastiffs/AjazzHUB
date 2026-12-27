@@ -1,6 +1,6 @@
 [package]
 name = "hub-app"
-description = "AJAZZ HUB desktop application"
+description = "Cygnus desktop application"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -8,12 +8,12 @@ authors.workspace = true
 rust-version.workspace = true
 
 [[bin]]
-name = "ajazz-hub"
+name = "cygnus"
 path = "src/main.rs"
 
 # The installer and uninstaller (installer/build-installer.ps1 appends the app).
 [[bin]]
-name = "ajazz-hub-setup"
+name = "cygnus-setup"
 path = "src/setup/main.rs"
 
 [lints]

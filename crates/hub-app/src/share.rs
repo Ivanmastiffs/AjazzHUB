@@ -147,7 +147,7 @@ fn file_name(name: &str) -> String {
 /// Writes the profile `content` of `device`, whole or not at all.
 pub fn write(path: &Path, device: &str, name: &str, content: Value) -> Result<(), String> {
     let all = json!({
-        "app": "AJAZZ HUB",
+        "app": "Cygnus",
         "version": VERSION,
         "device": device,
         "name": name,

@@ -1,63 +1,38 @@
-//! Official AJAZZ logo: the red "A" mark plus the white "AJAZZ" wordmark
-//! (`assets/ajazz-official-logo.png`, transparent background).
+//! The Cygnus logo: a cobalt blue swan (`assets/cygnus-logo.png`, transparent
+//! background, drawn from `assets/cygnus-logo.svg`).
 //!
-//! It is used for the window and tray icon (mark only), the sidebar and
-//! the home screen. On light backgrounds the white wordmark is recoloured
-//! to the text colour, the red mark is kept.
+//! It is used for the window and tray icon, and next to the app's name in
+//! the sidebar, on the home screen and in the setup.
 
 use eframe::egui::{self, Color32, Id, TextureHandle, TextureOptions};
 use image::RgbaImage;
 use image::imageops::{self, FilterType};
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
-const LOGO_PNG: &[u8] = include_bytes!("../assets/ajazz-official-logo.png");
+const LOGO_PNG: &[u8] = include_bytes!("../assets/cygnus-logo.png");
 
-/// Red of the official mark.
-pub const RED: Color32 = Color32::from_rgb(0xE8, 0x38, 0x3D);
+/// Cobalt blue of the logo.
+pub const COBALT: Color32 = Color32::from_rgb(0x20, 0x5B, 0xEC);
 
-/// Background of the app icon (graphite, as the app's chrome).
-const ICON_BACKGROUND: [u8; 3] = [0x16, 0x17, 0x1A];
+/// Background of the app icon: white, on which the swan stands out on dark
+/// and light taskbars alike.
+const ICON_BACKGROUND: [u8; 3] = [0xFF, 0xFF, 0xFF];
 
-fn logo() -> &'static RgbaImage {
-    static LOGO: OnceLock<RgbaImage> = OnceLock::new();
-    LOGO.get_or_init(|| {
+/// The swan.
+fn mark() -> &'static RgbaImage {
+    static MARK: OnceLock<RgbaImage> = OnceLock::new();
+    MARK.get_or_init(|| {
         image::load_from_memory_with_format(LOGO_PNG, image::ImageFormat::Png)
             .map(|i| i.to_rgba8())
             .unwrap_or_else(|e| {
-                tracing::warn!(error = %e, "cannot decode the AJAZZ logo");
+                tracing::warn!(error = %e, "cannot decode the logo");
                 RgbaImage::new(1, 1)
             })
     })
 }
 
-/// Red (mark) pixels as opposed to the white or grey wordmark.
-fn is_mark_pixel(p: &image::Rgba<u8>) -> bool {
-    p[3] > 0 && p[0] > 120 && i32::from(p[0]) - i32::from(p[1]) > 60
-}
-
-/// Crop of the logo that holds the "A" mark only.
-fn mark() -> &'static RgbaImage {
-    static MARK: OnceLock<RgbaImage> = OnceLock::new();
-    MARK.get_or_init(|| {
-        let logo = logo();
-        let (mut x0, mut y0, mut x1, mut y1) = (u32::MAX, u32::MAX, 0, 0);
-        for (x, y, p) in logo.enumerate_pixels() {
-            if is_mark_pixel(p) {
-                x0 = x0.min(x);
-                y0 = y0.min(y);
-                x1 = x1.max(x);
-                y1 = y1.max(y);
-            }
-        }
-        if x0 > x1 {
-            return logo.clone();
-        }
-        imageops::crop_imm(logo, x0, y0, x1 - x0 + 1, y1 - y0 + 1).to_image()
-    })
-}
-
-/// RGBA pixels (`size × size`) of the app icon: the red mark centred on a
-/// graphite rounded square.
+/// RGBA pixels (`size × size`) of the app icon: the swan centred on a
+/// white rounded square.
 pub fn app_icon_rgba(size: u32) -> Vec<u8> {
     let s = size as f32;
     let centre = (s - 1.0) / 2.0;
@@ -76,58 +51,26 @@ pub fn app_icon_rgba(size: u32) -> Vec<u8> {
         ]);
     }
     let mark = mark();
-    let box_size = s * 0.64;
+    let box_size = s * 0.74;
     let scale = (box_size / mark.width() as f32).min(box_size / mark.height() as f32);
     let (w, h) = (
         ((mark.width() as f32 * scale).round() as u32).max(1),
         ((mark.height() as f32 * scale).round() as u32).max(1),
     );
     let small = imageops::resize(mark, w, h, FilterType::Lanczos3);
-    // Optical centring: the "A" is heavier at the bottom.
     let x = i64::from((size - w) / 2);
-    let y = i64::from((size - h) / 2) - i64::from(size / 64);
+    let y = i64::from((size - h) / 2);
     imageops::overlay(&mut out, &small, x, y);
     out.into_raw()
 }
 
-/// Full logo (mark and wordmark) as a texture for the current theme.
-pub fn logo_texture(ctx: &egui::Context, dark: bool) -> TextureHandle {
-    let id = Id::unique(("ajazz-logo", dark));
-    if let Some(tex) = ctx.data(|d| d.get_temp::<TextureHandle>(id)) {
-        return tex;
-    }
-    let mut image = logo().clone();
-    if !dark {
-        // The white wordmark would vanish on a light background.
-        let text = crate::theme::LIGHT.text;
-        for p in image.pixels_mut() {
-            if p[3] > 0 && !is_mark_pixel(p) {
-                p[0] = text.r();
-                p[1] = text.g();
-                p[2] = text.b();
-            }
-        }
-    }
-    let tex = load(
-        ctx,
-        if dark {
-            "ajazz-logo-dark"
-        } else {
-            "ajazz-logo-light"
-        },
-        &image,
-    );
-    ctx.data_mut(|d| d.insert_temp(id, tex.clone()));
-    tex
-}
-
-/// The "A" mark alone, as a texture.
+/// The swan alone, as a texture.
 pub fn mark_texture(ctx: &egui::Context) -> TextureHandle {
-    let id = Id::unique("ajazz-mark");
+    let id = Id::unique("cygnus-mark");
     if let Some(tex) = ctx.data(|d| d.get_temp::<TextureHandle>(id)) {
         return tex;
     }
-    let tex = load(ctx, "ajazz-mark", mark());
+    let tex = load(ctx, "cygnus-mark", mark());
     ctx.data_mut(|d| d.insert_temp(id, tex.clone()));
     tex
 }
@@ -142,29 +85,44 @@ fn load(ctx: &egui::Context, name: &str, image: &RgbaImage) -> TextureHandle {
     ctx.load_texture(name, color, options)
 }
 
-/// Draws a texture `height` points tall with its own proportions, its left
-/// edge at `left` and centred vertically on `center_y`. Returns its rect.
-pub fn paint_fitted(
-    painter: &egui::Painter,
-    tex: &TextureHandle,
-    left: f32,
-    center_y: f32,
-    height: f32,
-    tint: Color32,
-) -> egui::Rect {
+/// The app's name, sized to go with a swan `height` points tall.
+fn name(ui: &egui::Ui, height: f32) -> Arc<egui::Galley> {
+    ui.painter().layout_no_wrap(
+        hub_core::APP_NAME.to_owned(),
+        crate::theme::semibold(height * 0.68),
+        crate::theme::palette(ui).text,
+    )
+}
+
+/// Width of the swan and the space after it.
+fn name_offset(height: f32) -> f32 {
+    let (w, h) = mark().dimensions();
+    height * w as f32 / h.max(1) as f32 + height * 0.36
+}
+
+/// Width of what [`paint_logo`] draws.
+pub fn logo_width(ui: &egui::Ui, height: f32) -> f32 {
+    name_offset(height) + name(ui, height).size().x
+}
+
+/// Draws the swan, `height` points tall, and the app's name, their left edge
+/// at `left` and centred vertically on `center_y`.
+pub fn paint_logo(ui: &egui::Ui, left: f32, center_y: f32, height: f32) {
+    let tex = mark_texture(ui.ctx());
     let [w, h] = tex.resolution();
-    let width = height * w as f32 / h.max(1) as f32;
     let rect = egui::Rect::from_min_size(
         egui::pos2(left, center_y - height / 2.0),
-        egui::vec2(width, height),
+        egui::vec2(height * w as f32 / h.max(1) as f32, height),
     );
-    painter.image(
+    ui.painter().image(
         tex.id(),
         rect,
         egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)),
-        tint,
+        Color32::WHITE,
     );
-    rect
+    let name = name(ui, height);
+    let at = egui::pos2(left + name_offset(height), center_y - name.size().y / 2.0);
+    ui.painter().galley(at, name, Color32::WHITE);
 }
 
 #[cfg(test)]
@@ -172,35 +130,33 @@ mod tests {
     use super::*;
 
     #[test]
-    fn logo_decodes_and_contains_the_mark() {
-        let logo = logo();
-        assert!(logo.width() > 1000 && logo.height() > 400);
+    fn logo_decodes_in_the_brand_colour() {
         let mark = mark();
-        // The mark is roughly as wide as tall and much narrower than the logo.
-        assert!(mark.width() < logo.width() / 2);
-        let ratio = mark.width() as f32 / mark.height() as f32;
-        assert!((0.7..1.3).contains(&ratio), "mark ratio {ratio}");
+        assert!(mark.width() > 900 && mark.height() > 900);
+        let [r, g, b, _] = COBALT.to_array();
+        assert!(mark.pixels().any(|p| p.0 == [r, g, b, 255]));
+        assert_eq!(mark.get_pixel(0, 0)[3], 0, "the background is transparent");
     }
 
     #[test]
-    fn app_icon_has_transparent_corners_and_a_red_mark() {
+    fn app_icon_has_transparent_corners_and_a_blue_swan() {
         let size = 64;
         let px = app_icon_rgba(size);
         assert_eq!(px.len(), (size * size * 4) as usize);
         assert_eq!(px[3], 0, "top-left corner must be transparent");
-        let reds = px
+        let blues = px
             .as_chunks::<4>()
             .0
             .iter()
-            .filter(|p| p[0] > 150 && p[1] < 110 && p[3] == 255)
+            .filter(|p| p[0] < 110 && p[2] > 150 && p[3] == 255)
             .count();
-        assert!(reds > 100, "the red mark must be visible ({reds} px)");
+        assert!(blues > 400, "the swan must be visible ({blues} px)");
     }
 }
 
-/// Writes `assets/ajazz-hub.ico`, the icon built into the executables
+/// Writes `assets/cygnus.ico`, the icon built into the executables
 /// (build.rs), from [`app_icon_rgba`]:
-/// `cargo test -p hub-app --bin ajazz-hub write_app_icon -- --ignored`.
+/// `cargo test -p hub-app --bin cygnus write_app_icon -- --ignored`.
 #[cfg(test)]
 mod icon_file {
     use super::app_icon_rgba;
@@ -235,7 +191,7 @@ mod icon_file {
         for png in &pngs {
             ico.extend(png);
         }
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/ajazz-hub.ico");
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/cygnus.ico");
         std::fs::write(path, ico).unwrap();
     }
 }

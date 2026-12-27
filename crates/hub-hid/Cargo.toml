@@ -1,6 +1,6 @@
 [package]
 name = "hub-hid"
-description = "HID enumeration, hot-plug and the explicit report channels for AJAZZ HUB (Windows)"
+description = "HID enumeration, hot-plug and the explicit report channels for Cygnus (Windows)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

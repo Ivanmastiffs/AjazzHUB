@@ -180,13 +180,18 @@ impl Alerts {
 /// No console window flashing when `reg.exe` runs.
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-/// Lets Windows show "AJAZZ HUB" and its icon as the sender of the
+/// The app's icon in the data folder, for the notifications.
+pub const NOTIFICATION_ICON: &str = "notification-icon-cygnus.png";
+
+/// Lets Windows show "Cygnus" and its icon as the sender of the
 /// notifications: the app's icon as a PNG in the data folder, and one key
 /// for the current user (approved by the user 2026-12-17; the uninstaller
 /// removes it). Returns the icon path.
 pub fn register_sender(data_dir: &Path) -> PathBuf {
-    let icon = data_dir.join("notification-icon.png");
+    let icon = data_dir.join(NOTIFICATION_ICON);
     if !icon.exists() {
+        // The one with the logo from before the app was called Cygnus.
+        let _ = std::fs::remove_file(data_dir.join("notification-icon.png"));
         let _ = std::fs::create_dir_all(data_dir);
         let size = 96;
         if let Some(img) = image::RgbaImage::from_raw(size, size, crate::brand::app_icon_rgba(size))

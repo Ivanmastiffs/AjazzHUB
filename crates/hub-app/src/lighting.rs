@@ -184,7 +184,7 @@ impl LightingPage {
         screen: Screen,
     ) -> Option<Event> {
         if !self.loaded_applied {
-            // Start from what is on the keyboard, as far as AJAZZ HUB knows.
+            // Start from what is on the keyboard, as far as Cygnus knows.
             if let Some(l) = applied {
                 self.set_lighting(l);
             }
@@ -475,7 +475,7 @@ impl LightingPage {
                 ui.label(RichText::new(tr("Velocità", "Speed")).color(palette(ui).text_secondary));
                 ui_kit::slider(ui, egui::Slider::new(&mut e.speed, 1..=5));
                 // Only the directions the original app offers for this
-                // effect; without any, it sends 0, as AJAZZ HUB does.
+                // effect; without any, it sends 0, as Cygnus does.
                 let offered = e.mode.directions();
                 if !offered.contains(&e.direction) {
                     e.direction = offered.first().copied().unwrap_or(Direction::Right);

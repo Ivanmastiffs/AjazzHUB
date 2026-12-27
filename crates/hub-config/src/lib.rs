@@ -1,4 +1,4 @@
-//! Persistent application settings for AJAZZ HUB.
+//! Persistent application settings for Cygnus.
 //!
 //! Settings are stored as versioned JSON. Missing fields fall back to their
 //! defaults and unknown fields are ignored, so older and newer builds can
@@ -47,7 +47,7 @@ pub enum Language {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CloseAction {
-    /// Default: the window hides to the notification area and AJAZZ HUB keeps
+    /// Default: the window hides to the notification area and Cygnus keeps
     /// running (clock sync, real-time lighting, battery alerts).
     #[default]
     Tray,
@@ -100,7 +100,7 @@ pub struct AppConfig {
     pub on_close: CloseAction,
     /// Minimising the window hides it to the notification area.
     pub minimize_to_tray: bool,
-    /// Started with Windows, AJAZZ HUB opens in the notification area only.
+    /// Started with Windows, Cygnus opens in the notification area only.
     pub start_minimized: bool,
     /// Start with Windows is on by default: set once, at the first start,
     /// then left to the user (the value itself lives in the registry).
@@ -109,17 +109,17 @@ pub struct AppConfig {
     pub log_level: LogLevel,
     /// Windows notification when a device battery is low (20 %, then 10 %).
     pub battery_notifications: bool,
-    /// Look for new versions of AJAZZ HUB and of the devices' firmware at every start.
+    /// Look for new versions of Cygnus and of the devices' firmware at every start.
     pub check_updates: bool,
     /// Firmware already announced, by device name: each is announced once.
     pub announced_versions: std::collections::BTreeMap<String, String>,
     /// Page transitions, slides and fades. Off = every change is immediate.
     pub animations: bool,
-    /// Last lighting AJAZZ HUB applied successfully (the keyboard cannot be read back).
+    /// Last lighting Cygnus applied successfully (the keyboard cannot be read back).
     pub applied_lighting: Option<Lighting>,
-    /// Last sleep timer AJAZZ HUB applied successfully.
+    /// Last sleep timer Cygnus applied successfully.
     pub applied_sleep: Option<hub_protocol::ops::SleepTimer>,
-    /// Last key response level (1..=5) AJAZZ HUB applied successfully.
+    /// Last key response level (1..=5) Cygnus applied successfully.
     pub applied_response: Option<u8>,
     /// Profile last applied in full; None once something is changed by hand.
     pub active_profile: Option<String>,

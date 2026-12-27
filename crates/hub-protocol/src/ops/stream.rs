@@ -52,11 +52,11 @@ pub const AFTER_LIGHTS_OFF: Duration = Duration::from_secs(1);
 /// it the first read always carries the answer (1724 reads, no `00`).
 /// Reading at once instead finds `00` (busy), and polling a busy keyboard
 /// every 2 ms left it stuck within 40 frames, then refusing every command
-/// (tests of 2026-12-09, AJAZZ HUB and hub-probe alike).
+/// (tests of 2026-12-09, Cygnus and hub-probe alike).
 pub const STATUS_WAIT: Duration = Duration::from_millis(5);
 /// Pause between two colour blocks. The original app's blocks start 3.1 ms
 /// apart on average, 2.45 ms at least (capture of 2026-12-09, 5886 gaps);
-/// AJAZZ HUB's took 0.9 ms without a pause, and streams stopped at random
+/// Cygnus's took 0.9 ms without a pause, and streams stopped at random
 /// (after 11 to 38 frames: `HidD_SetFeature` error 31 on a block, or `04 02`
 /// never answered) while a run at the app's pace went through.
 pub const BLOCK_GAP: Duration = Duration::from_millis(2);

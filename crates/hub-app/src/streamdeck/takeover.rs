@@ -14,11 +14,25 @@ use windows::core::HSTRING;
 const CLASSES: &str = r"Software\Classes";
 const LINKS: &str = "streamdeck";
 const FILES: &str = ".streamDeckPlugin";
-/// Our name for those files.
-const KIND: &str = "AjazzHub.streamDeckPlugin";
 const COMMAND: &str = r"shell\open\command";
-/// Where the choice found there is kept, to be put back.
-const BEFORE: &str = "Before AJAZZ HUB";
+
+/// The names this app writes.
+struct Names {
+    /// Ours for those files.
+    kind: &'static str,
+    /// Where the choice found there is kept, to be put back.
+    before: &'static str,
+}
+
+const OURS: Names = Names {
+    kind: "Cygnus.streamDeckPlugin",
+    before: "Before Cygnus",
+};
+/// From when the app was called AJAZZ HUB.
+const OLD: Names = Names {
+    kind: "AjazzHub.streamDeckPlugin",
+    before: "Before AJAZZ HUB",
+};
 
 fn get(root: HKEY, key: &str, name: &str) -> Option<String> {
     let (key, name) = (HSTRING::from(key), HSTRING::from(name));
@@ -48,27 +62,30 @@ fn put(key: &str, name: &str, value: &str) -> Result<(), String> {
 
 /// Writes ours, keeping what was there; not another copy of this app, which
 /// may be gone by then.
-fn take(key: &str, ours: &str) -> Result<(), String> {
-    let others = |old: &String| old != ours && !old.to_lowercase().contains(r"\ajazz-hub.exe");
+fn take(key: &str, ours: &str, before: &str) -> Result<(), String> {
+    let others = |old: &String| {
+        let low = old.to_lowercase();
+        old != ours && !low.contains(r"\cygnus.exe") && !low.contains(r"\ajazz-hub.exe")
+    };
     if let Some(old) = get(HKEY_CURRENT_USER, key, "").filter(others) {
-        put(key, BEFORE, &old)?;
+        put(key, before, &old)?;
     }
     put(key, "", ours)
 }
 
 /// Puts back what was at `key`. If there was nothing, `whole` goes away, or
 /// the key alone. What is not ours is left as it is.
-fn give_back(key: &str, ours: &str, whole: Option<&str>) {
+fn give_back(key: &str, ours: &str, before: &str, whole: Option<&str>) {
     if get(HKEY_CURRENT_USER, key, "").as_deref() != Some(ours) {
         return;
     }
-    let old = get(HKEY_CURRENT_USER, key, BEFORE);
+    let old = get(HKEY_CURRENT_USER, key, before);
     let name = HSTRING::from(key);
     // SAFETY: only what `set_in` wrote; a key with others below it stays.
     unsafe {
         if let Some(old) = old {
             let _ = put(key, "", &old);
-            let before = HSTRING::from(BEFORE);
+            let before = HSTRING::from(before);
             let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, &name, &before);
         } else if let Some(whole) = whole {
             let _ = RegDeleteTreeW(HKEY_CURRENT_USER, &HSTRING::from(whole));
@@ -88,22 +105,22 @@ fn is_on_in(classes: &str, exe: &Path) -> bool {
     get(HKEY_CURRENT_USER, &key, "") == Some(command(exe))
 }
 
-fn set_in(classes: &str, exe: &Path, on: bool) -> Result<(), String> {
+fn set_in(classes: &str, names: &Names, exe: &Path, on: bool) -> Result<(), String> {
     let ours = command(exe);
-    let [links, files, kind] = [LINKS, FILES, KIND].map(|k| format!(r"{classes}\{k}"));
+    let [links, files, kind] = [LINKS, FILES, names.kind].map(|k| format!(r"{classes}\{k}"));
     let links_command = format!(r"{links}\{COMMAND}");
     if on {
         put(&links, "", "URL:Stream Deck Protocol")?;
         put(&links, "URL Protocol", "")?;
-        take(&links_command, &ours)?;
+        take(&links_command, &ours, names.before)?;
         put(&kind, "", "Stream Deck Plugin")?;
         put(&format!(r"{kind}\{COMMAND}"), "", &ours)?;
-        take(&files, KIND)
+        take(&files, names.kind, names.before)
     } else {
-        give_back(&links_command, &ours, Some(&links));
+        give_back(&links_command, &ours, names.before, Some(&links));
         let ours_too = get(HKEY_CURRENT_USER, &format!(r"{kind}\{COMMAND}"), "");
         if ours_too.is_some_and(|c| c == ours) {
-            give_back(&files, KIND, None);
+            give_back(&files, names.kind, names.before, None);
             // SAFETY: a key that only this app writes.
             let _ = unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, &HSTRING::from(&kind)) };
         }
@@ -117,10 +134,26 @@ pub fn is_on(exe: &Path) -> bool {
 }
 
 pub fn set(exe: &Path, on: bool) -> Result<(), String> {
-    let done = set_in(CLASSES, exe, on);
+    let done = set_in(CLASSES, &OURS, exe, on);
     // SAFETY: a notice without data, so that nobody uses the old choice.
     unsafe { SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None) };
     done
+}
+
+/// Hands them from `old`, the app when it was called AJAZZ HUB, to `new`, if
+/// it had them; what was there before it is still remembered.
+#[allow(dead_code)] // called by the setup, which shares this file
+pub fn pass_on(old: &Path, new: &Path) {
+    pass_on_in(CLASSES, old, new);
+    // SAFETY: as in `set`.
+    unsafe { SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None) };
+}
+
+fn pass_on_in(classes: &str, old: &Path, new: &Path) {
+    if is_on_in(classes, old) {
+        let _ = set_in(classes, &OLD, old, false);
+        let _ = set_in(classes, &OURS, new, true);
+    }
 }
 
 /// Elgato's program, as its installer wrote it.
@@ -138,35 +171,50 @@ mod tests {
 
     #[test]
     fn what_was_there_comes_back() {
-        let root = format!(r"Software\AjazzHubTests-{}", std::process::id());
+        let root = format!(r"Software\CygnusTests-{}", std::process::id());
         let exe = Path::new(r"C:\Test è\hub.exe");
         let links = format!(r"{root}\{LINKS}\{COMMAND}");
         let files = format!(r"{root}\{FILES}");
         let now = |key: &str| get(HKEY_CURRENT_USER, key, "");
 
-        set_in(&root, exe, true).unwrap();
+        set_in(&root, &OURS, exe, true).unwrap();
         assert!(is_on_in(&root, exe) && !is_on_in(&root, Path::new("other.exe")));
         assert_eq!(now(&links).unwrap(), "\"C:\\Test è\\hub.exe\" \"%1\"");
-        assert_eq!(now(&files).as_deref(), Some(KIND));
-        set_in(&root, exe, false).unwrap();
+        assert_eq!(now(&files).as_deref(), Some(OURS.kind));
+        set_in(&root, &OURS, exe, false).unwrap();
         assert_eq!((now(&links), now(&files)), (None, None));
 
         put(&links, "", "another").unwrap();
         put(&files, "", "Another.kind").unwrap();
         // Not ours: nothing to give back.
-        set_in(&root, exe, false).unwrap();
+        set_in(&root, &OURS, exe, false).unwrap();
         assert_eq!(now(&links).as_deref(), Some("another"));
         // Twice, it still remembers the first.
-        set_in(&root, exe, true).unwrap();
-        set_in(&root, exe, true).unwrap();
+        set_in(&root, &OURS, exe, true).unwrap();
+        set_in(&root, &OURS, exe, true).unwrap();
         assert!(is_on_in(&root, exe));
-        set_in(&root, exe, false).unwrap();
+        set_in(&root, &OURS, exe, false).unwrap();
         assert_eq!(now(&links).as_deref(), Some("another"));
         assert_eq!(now(&files).as_deref(), Some("Another.kind"));
         put(&links, "", r#""D:\old\ajazz-hub.exe" "%1""#).unwrap();
-        set_in(&root, exe, true).unwrap();
-        set_in(&root, exe, false).unwrap();
+        set_in(&root, &OURS, exe, true).unwrap();
+        set_in(&root, &OURS, exe, false).unwrap();
         assert_eq!(now(&links), None);
+
+        // From the app with its old name to this one, and back to before both.
+        let old = Path::new(r"C:\old\ajazz-hub.exe");
+        put(&links, "", "another").unwrap();
+        put(&files, "", "Another.kind").unwrap();
+        pass_on_in(&root, old, exe);
+        assert_eq!(now(&links).as_deref(), Some("another"), "it had nothing");
+        set_in(&root, &OLD, old, true).unwrap();
+        pass_on_in(&root, old, exe);
+        assert!(is_on_in(&root, exe));
+        assert_eq!(now(&files).as_deref(), Some(OURS.kind));
+        assert_eq!(now(&format!(r"{root}\{}", OLD.kind)), None);
+        set_in(&root, &OURS, exe, false).unwrap();
+        assert_eq!(now(&links).as_deref(), Some("another"));
+        assert_eq!(now(&files).as_deref(), Some("Another.kind"));
         // SAFETY: the key of this test.
         let _ = unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, &HSTRING::from(&root)) };
     }

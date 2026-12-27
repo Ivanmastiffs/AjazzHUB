@@ -358,8 +358,8 @@ impl Desk {
                 "Open the plugins of Elgato's store here",
             ),
             tr(
-                "Quando prendi un plugin nel browser si apre AJAZZ HUB. Il programma Elgato serve ancora per scaricarlo.",
-                "When you get a plugin in the browser, AJAZZ HUB opens. Elgato's program is still needed to download it.",
+                "Quando prendi un plugin nel browser si apre Cygnus. Il programma Elgato serve ancora per scaricarlo.",
+                "When you get a plugin in the browser, Cygnus opens. Elgato's program is still needed to download it.",
             ),
             |ui| {
                 if kit::toggle(ui, &mut on).changed() {

@@ -31,7 +31,7 @@ pub enum LoggingError {
     AlreadySet(#[from] tracing_subscriber::util::TryInitError),
 }
 
-/// Installs the global logger: daily files `ajazz-hub.YYYY-MM-DD.log` in `log_dir`,
+/// Installs the global logger: daily files `cygnus.YYYY-MM-DD.log` in `log_dir`,
 /// plus standard error in debug builds.
 ///
 /// `default_level` is a filter directive such as `"info"`; the `RUST_LOG`
@@ -43,7 +43,7 @@ pub fn init(log_dir: &Path, default_level: &str) -> Result<LoggingGuard, Logging
     })?;
     let appender = RollingFileAppender::builder()
         .rotation(Rotation::DAILY)
-        .filename_prefix("ajazz-hub")
+        .filename_prefix("cygnus")
         .filename_suffix("log")
         .max_log_files(KEEP_LOG_FILES)
         .build(log_dir)?;

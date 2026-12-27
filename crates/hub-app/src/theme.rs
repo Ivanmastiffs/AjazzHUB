@@ -1,6 +1,6 @@
-//! AJAZZ HUB visual identity: palette, typography, spacing and widget style.
+//! Cygnus visual identity: palette, typography, spacing and widget style.
 //!
-//! Graphite surfaces with one accent, the red of the official AJAZZ mark,
+//! Graphite surfaces with one accent, the cobalt blue of the logo,
 //! used only for selection, active states and the primary action. Everything that
 //! draws uses [`Palette`] so that every page looks like the same product.
 
@@ -59,9 +59,10 @@ pub const DARK: Palette = Palette {
     text: rgb(0xE9EAEC),
     text_secondary: rgb(0xA0A4AB),
     text_muted: rgb(0x6E737B),
-    accent: brand::RED,
+    // The logo's cobalt a step lighter, to read on the graphite.
+    accent: rgb(0x3F74F2),
     on_accent: rgb(0xFFFFFF),
-    accent_soft: Color32::from_rgba_premultiplied(0x25, 0x09, 0x0A, 0x29),
+    accent_soft: Color32::from_rgba_premultiplied(0x0A, 0x13, 0x27, 0x29),
     success: rgb(0x5CB98A),
     warning: rgb(0xE3B341),
     error: rgb(0xE5615A),
@@ -80,9 +81,9 @@ pub const LIGHT: Palette = Palette {
     text: rgb(0x1B1D21),
     text_secondary: rgb(0x585D66),
     text_muted: rgb(0x8A8F98),
-    accent: rgb(0xD42F35),
+    accent: brand::COBALT,
     on_accent: rgb(0xFFFFFF),
-    accent_soft: Color32::from_rgba_premultiplied(0x1C, 0x06, 0x07, 0x22),
+    accent_soft: Color32::from_rgba_premultiplied(0x04, 0x0C, 0x20, 0x22),
     success: rgb(0x2E9A63),
     warning: rgb(0xB7800E),
     error: rgb(0xC83D36),

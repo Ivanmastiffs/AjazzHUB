@@ -204,7 +204,7 @@ struct Entry {
     /// The model its pages are for; none when there are none.
     model: Option<Model>,
     profile: Option<&'static DeviceProfile>,
-    /// A device AJAZZ HUB will support: shown for its looks only, never
+    /// A device Cygnus will support: shown for its looks only, never
     /// connected, never opened.
     coming: bool,
 }
@@ -232,7 +232,7 @@ impl Entry {
     }
 
     /// "AK820 PRO", "LOGITECH G435": for the large backdrop name, the model
-    /// without the brand when it is the app's own.
+    /// without the AJAZZ brand.
     fn backdrop_name(&self) -> String {
         self.title
             .strip_prefix("AJAZZ ")
@@ -453,17 +453,9 @@ impl Launcher {
         }
         let mut action = None;
 
-        // Top bar: official logo on the left, settings on the right.
+        // Top bar: logo on the left, settings on the right.
         let bar = Rect::from_min_size(full.min, vec2(full.width(), 72.0));
-        let logo = brand::logo_texture(ui.ctx(), ui.visuals().dark_mode);
-        brand::paint_fitted(
-            ui.painter(),
-            &logo,
-            bar.left() + 32.0,
-            bar.center().y,
-            26.0,
-            Color32::WHITE,
-        );
+        brand::paint_logo(ui, bar.left() + 32.0, bar.center().y, 28.0);
         let gear =
             Rect::from_center_size(pos2(bar.right() - 44.0, bar.center().y), vec2(36.0, 36.0));
         if icon_button(

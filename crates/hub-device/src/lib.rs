@@ -1,7 +1,7 @@
-//! Device detection for AJAZZ HUB.
+//! Device detection for Cygnus.
 //!
 //! - [`group`] turns the flat list of HID collections into physical devices;
-//! - [`registry::recognize`] decides what a physical device is and what AJAZZ HUB may do with it;
+//! - [`registry::recognize`] decides what a physical device is and what Cygnus may do with it;
 //! - [`telemetry`] adds firmware version, Bluetooth data kept by Windows and interface health;
 //! - [`Detector`] keeps an up-to-date [`Snapshot`] using hot-plug notifications;
 //! - [`write`] is the only module that sends data to a keyboard, after its checks;

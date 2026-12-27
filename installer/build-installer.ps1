@@ -1,9 +1,11 @@
-# Builds the AJAZZ HUB setup: the setup program (ajazz-hub-setup) with the
+# Builds the Cygnus setup: the setup program (cygnus-setup) with the
 # app appended, compressed. Nothing to install: only cargo and PowerShell.
 #
 #   powershell -ExecutionPolicy Bypass -File installer\build-installer.ps1
 #
-# Output: target\installer\AJAZZ-HUB-Setup-<version>.exe
+# Output: target\installer\Cygnus-Setup-<version>.exe, and the same file as
+# AJAZZ-HUB-Setup-<version>.exe: versions up to 1.0.9 update only from that
+# name. A release needs both.
 #
 # Layout of the setup file (read by src/setup/install.rs): the setup
 # program, the app as raw deflate, the app's size and the compressed size
@@ -19,16 +21,17 @@ Set-Location $root
 
 $version = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
 $out = Join-Path $root 'target\installer'
-$setup = Join-Path $out "AJAZZ-HUB-Setup-$version.exe"
+$setup = Join-Path $out "Cygnus-Setup-$version.exe"
+$oldName = Join-Path $out "AJAZZ-HUB-Setup-$version.exe"
 
-Write-Host "Build AJAZZ HUB $version..."
+Write-Host "Build Cygnus $version..."
 $env:RUSTFLAGS = '-C target-feature=+crt-static'
 cargo build -p hub-app --release --bins --target-dir $out
 if ($LASTEXITCODE -ne 0) { throw 'cargo build non riuscito' }
 Remove-Item Env:RUSTFLAGS
 
-$app = [IO.File]::ReadAllBytes((Join-Path $out 'release\ajazz-hub.exe'))
-$stub = [IO.File]::ReadAllBytes((Join-Path $out 'release\ajazz-hub-setup.exe'))
+$app = [IO.File]::ReadAllBytes((Join-Path $out 'release\cygnus.exe'))
+$stub = [IO.File]::ReadAllBytes((Join-Path $out 'release\cygnus-setup.exe'))
 
 Write-Host 'Compressione...'
 $packed = New-Object IO.MemoryStream
@@ -49,5 +52,6 @@ try {
 finally {
     $file.Dispose()
 }
+Copy-Item $setup $oldName -Force
 $size = (Get-Item $setup).Length / 1MB
 Write-Host ("Pronto: {0} ({1:N1} MB)" -f $setup, $size)

@@ -1,15 +1,15 @@
-AJAZZ HUB
-Copyright (c) AJAZZ HUB contributors
+Cygnus
+Copyright (c) Cygnus contributors
 
 The source code of this project is licensed under the MIT License or the
 Apache License 2.0, at your option (see LICENSE-MIT and LICENSE-APACHE).
 
 NOT AFFILIATED WITH AJAZZ
-AJAZZ HUB is an independent community project. It is not affiliated with,
+Cygnus is an independent community project. It is not affiliated with,
 endorsed, sponsored or supported by AJAZZ or its parent company.
 
 THIRD-PARTY TRADEMARKS AND IMAGES
-"AJAZZ", the AJAZZ logo, the product names (for example "AK820 Pro" and
+"AJAZZ", the product names (for example "AK820 Pro" and
 "AJ179 PRO") and the product photographs and images included in this
 repository and shown in the software are the property of their respective
 owners. They are used only to identify the devices the software works
@@ -17,7 +17,6 @@ with. This project claims no ownership of them, and the open-source licences
 above do NOT apply to them.
 
 Files concerned include:
-  crates/hub-app/assets/ajazz-official-logo.png
   crates/hub-app/assets/official/  (product photographs)
 
 GOXLR MINI

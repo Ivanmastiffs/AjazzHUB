@@ -1,9 +1,11 @@
-# AJAZZ HUB
+# Cygnus
 
 A native Windows app for configuring AJAZZ keyboards and mice. It is fast, lightweight, needs no account and works offline.
 
-> **Unofficial project.** AJAZZ HUB is not affiliated with, endorsed or supported by AJAZZ.
-> AJAZZ, the AJAZZ logo, product names and product photographs belong to their respective owners.
+Cygnus was called **AJAZZ HUB** up to version 1.0.9. Installed copies update to the new name on their own, and your settings and profiles are kept.
+
+> **Unofficial project.** Cygnus is not affiliated with, endorsed or supported by AJAZZ.
+> AJAZZ, product names and product photographs belong to their respective owners.
 > See [Trademarks and images](#trademarks-and-images).
 
 [Italiano](#italiano)
@@ -20,7 +22,7 @@ A native Windows app for configuring AJAZZ keyboards and mice. It is fast, light
 
 I've always liked AJAZZ products. The keyboards and mice are well built, look great and cost a fair price. The software has always been the problem. For me the official apps were hard to use, ugly and full of bugs: settings that didn't stick, confusing screens, and features that only half worked.
 
-So I decided to make my own. AJAZZ HUB is the app I wanted when I bought my AJAZZ devices: fast, clean, every change applied immediately, and nothing in the way between you and your device.
+So I decided to make my own. Cygnus is the app I wanted when I bought my AJAZZ devices: fast, clean, every change applied immediately, and nothing in the way between you and your device.
 
 I'm sharing it so other AJAZZ owners can use it too and, with your help, add support for more devices.
 
@@ -66,8 +68,8 @@ Requirements: Windows 10/11 and Rust **1.95** or newer.
 
 ```powershell
 git clone <repository-url>
-cd AjazzHUB
-cargo run --release -p hub-app --bin ajazz-hub
+cd <repository-folder>
+cargo run --release -p hub-app --bin cygnus
 ```
 
 Checks:
@@ -78,7 +80,7 @@ cargo clippy --workspace --all-targets --release
 cargo test --workspace --release
 ```
 
-Build the installer (`target\installer\AJAZZ-HUB-Setup-<version>.exe`):
+Build the installer (`target\installer\Cygnus-Setup-<version>.exe`):
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File installer\build-installer.ps1
@@ -96,11 +98,11 @@ powershell -ExecutionPolicy Bypass -File installer\build-installer.ps1
 | `hub-imaging` | Image processing for device displays |
 | `hub-i18n` | Italian/English texts |
 | `hub-core` | Shared types |
-| `hub-app` | The egui app (`ajazz-hub`) and its installer (`ajazz-hub-setup`) |
+| `hub-app` | The egui app (`cygnus`) and its installer (`cygnus-setup`) |
 
 ## Privacy
 
-AJAZZ HUB has no telemetry and no account. Settings are stored on your PC.
+Cygnus has no telemetry and no account. Settings are stored on your PC.
 
 The only network requests are the update checks, which you can turn off in Settings → Updates:
 
@@ -114,9 +116,9 @@ As with any internet request, these servers see your IP address.
 
 ## Trademarks and images
 
-AJAZZ HUB is an independent, community project. It is **not affiliated with, endorsed, sponsored or supported by AJAZZ** or its parent company.
+Cygnus is an independent, community project. It is **not affiliated with, endorsed, sponsored or supported by AJAZZ** or its parent company.
 
-**AJAZZ**, the **AJAZZ logo**, product names (for example *AK820 Pro* and *AJ179 PRO*) and the **product photographs** shown in the app and in this repository are the **property of their respective owners**. They are used only to identify the devices the software works with. The project claims no ownership of them, and the open-source licence below does **not** cover them. See [NOTICE](NOTICE).
+**AJAZZ**, product names (for example *AK820 Pro* and *AJ179 PRO*) and the **product photographs** shown in the app and in this repository are the **property of their respective owners**. They are used only to identify the devices the software works with. The project claims no ownership of them, and the open-source licence below does **not** cover them. See [NOTICE](NOTICE).
 
 **GoXLR** and **TC-Helicon** are trademarks of their respective owners, and this project is not affiliated with them. The photos of the GoXLR Mini belong to TC-Helicon and are not covered by the licence below. The drawing of the mixer, and the way the device is controlled, come from [GoXLR Utility](https://github.com/GoXLR-on-Linux/goxlr-utility) (MIT License, © Craig McLure, Nathan Adams), which is not affiliated with this project either.
 
@@ -136,12 +138,14 @@ The software is provided "as is", without warranty. Changing device settings is 
 
 ### Perché l'ho fatta
 
-I prodotti AJAZZ mi sono sempre piaciuti: tastiere e mouse ben costruiti, belli e a un prezzo onesto. Il problema è sempre stato il software. Per me le app ufficiali erano scomode da usare, brutte e piene di bug. Così ho deciso di farla io: AJAZZ HUB è l'app che avrei voluto trovare quando ho comprato le mie periferiche AJAZZ. La condivido perché possa servire anche ad altri e perché, con l'aiuto della community, supporti sempre più periferiche.
+I prodotti AJAZZ mi sono sempre piaciuti: tastiere e mouse ben costruiti, belli e a un prezzo onesto. Il problema è sempre stato il software. Per me le app ufficiali erano scomode da usare, brutte e piene di bug. Così ho deciso di farla io: Cygnus è l'app che avrei voluto trovare quando ho comprato le mie periferiche AJAZZ. La condivido perché possa servire anche ad altri e perché, con l'aiuto della community, supporti sempre più periferiche.
 
 ### Cos'è
-**AJAZZ HUB** è un'app nativa per Windows per configurare tastiere e mouse AJAZZ: illuminazione, tasti, livello Fn, macro, profili, DPI, polling rate, sospensione, sincronizzazione dell'orologio e display. Le modifiche vengono applicate subito, senza tasto "Applica". L'app non ha bisogno di account e funziona anche senza internet. A ogni avvio controlla se ci sono nuove versioni e si aggiorna con un clic; il controllo si può disattivare in Impostazioni → Aggiornamenti.
+Fino alla versione 1.0.9 Cygnus si chiamava **AJAZZ HUB**. Le copie installate passano da sole al nuovo nome con l'aggiornamento, e impostazioni e profili restano.
 
-**Progetto non ufficiale.** AJAZZ HUB è un progetto indipendente: **non è affiliato, approvato, sponsorizzato o supportato da AJAZZ**. AJAZZ, il logo AJAZZ, i nomi dei prodotti e le fotografie dei prodotti presenti nell'app e nel repository sono **di proprietà dei rispettivi titolari**. Sono usati solo per identificare le periferiche compatibili e non sono coperti dalla licenza del codice.
+**Cygnus** è un'app nativa per Windows per configurare tastiere e mouse AJAZZ: illuminazione, tasti, livello Fn, macro, profili, DPI, polling rate, sospensione, sincronizzazione dell'orologio e display. Le modifiche vengono applicate subito, senza tasto "Applica". L'app non ha bisogno di account e funziona anche senza internet. A ogni avvio controlla se ci sono nuove versioni e si aggiorna con un clic; il controllo si può disattivare in Impostazioni → Aggiornamenti.
+
+**Progetto non ufficiale.** Cygnus è un progetto indipendente: **non è affiliato, approvato, sponsorizzato o supportato da AJAZZ**. AJAZZ, i nomi dei prodotti e le fotografie dei prodotti presenti nell'app e nel repository sono **di proprietà dei rispettivi titolari**. Sono usati solo per identificare le periferiche compatibili e non sono coperti dalla licenza del codice.
 
 Dalla versione 1.0.7 l'app comanda anche il mixer **GoXLR Mini** di TC-Helicon: volumi, luci, instradamento, microfono e profili. È una parte nuova, ancora in fase di test. Se il driver TC-Helicon manca, l'app lo scarica e lo installa; Windows chiede il permesso.
 

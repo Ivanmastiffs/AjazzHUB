@@ -1,4 +1,4 @@
-//! Device registry: decides what a physical device is and what AJAZZ HUB may do with it.
+//! Device registry: decides what a physical device is and what Cygnus may do with it.
 //!
 //! The rules come from the phase 1 audit (docs/HARDWARE_REPORT.md). The VID
 //! alone never identifies a product (Sonix `0C45` is shared with other brands),
@@ -98,7 +98,7 @@ pub enum ProtocolFamily {
     SonixReport04,
 }
 
-/// What AJAZZ HUB can do with a recognised device.
+/// What Cygnus can do with a recognised device.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Support {
     /// Known protocol; writes allowed through `write` (phase 6 commands only).
@@ -107,7 +107,7 @@ pub enum Support {
     ReadOnly { reason: &'static str },
     /// Recognised; the protocol for this connection is planned for a later phase.
     Planned { reason: &'static str },
-    /// AJAZZ device that AJAZZ HUB does not support.
+    /// AJAZZ device that Cygnus does not support.
     Unsupported { reason: &'static str },
     /// Must never be touched (bootloader, firmware update).
     Blocked { reason: &'static str },
@@ -199,7 +199,7 @@ fn rec(model: Model, connection: Connection, support: Support, rule: &'static st
     }
 }
 
-/// Returns what the device is, or `None` if it is not an AJAZZ device known to AJAZZ HUB.
+/// Returns what the device is, or `None` if it is not an AJAZZ device known to Cygnus.
 pub fn recognize(dev: &PhysicalDevice) -> Option<Recognition> {
     match (dev.vendor_id, dev.product_id) {
         (VID_SONIX, 0x7140) => Some(Recognition {
@@ -208,8 +208,8 @@ pub fn recognize(dev: &PhysicalDevice) -> Option<Recognition> {
             connection: Connection::from_bus(dev.bus),
             support: Support::Blocked {
                 reason: tr(
-                    "Modalità di aggiornamento firmware: AJAZZ HUB non comunica mai con questo dispositivo.",
-                    "Firmware update mode: AJAZZ HUB never talks to this device.",
+                    "Modalità di aggiornamento firmware: Cygnus non comunica mai con questo dispositivo.",
+                    "Firmware update mode: Cygnus never talks to this device.",
                 ),
             },
             rule: "sonix.isp-7140",

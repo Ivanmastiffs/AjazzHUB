@@ -76,7 +76,7 @@ pub struct KeymapEditor {
     base: Keymap,
     fn_layer: Keymap,
     macros: MacroSet,
-    /// What the keyboard holds, as last applied by AJAZZ HUB or hub-probe.
+    /// What the keyboard holds, as last applied by Cygnus or hub-probe.
     applied: AppliedKeys,
     store: Option<KeyStore>,
     store_problem: Option<String>,

@@ -126,13 +126,13 @@ enum Page {
     Settings,
 }
 
-/// First page. Development builds accept `AJAZZ_HUB_PAGE=macro|configuratore|luci|profili`
+/// First page. Development builds accept `CYGNUS_PAGE=macro|configuratore|luci|profili`
 /// to open a device page directly (UI checks); release builds always start home.
 fn start_page() -> Option<Page> {
     if !cfg!(debug_assertions) {
         return None;
     }
-    match std::env::var("AJAZZ_HUB_PAGE").as_deref() {
+    match std::env::var("CYGNUS_PAGE").as_deref() {
         Ok("macro") => Some(Page::Macros),
         Ok("configuratore") => Some(Page::Configurator),
         Ok("luci") => Some(Page::Lighting),
@@ -362,7 +362,7 @@ struct HubApp {
     /// Time of the page animations (see `ui`), in seconds.
     anim_clock: f64,
     device_settings: device_settings::DeviceSettingsPage,
-    /// Windows starts AJAZZ HUB at sign-in (read from the registry at start).
+    /// Windows starts Cygnus at sign-in (read from the registry at start).
     autostart: bool,
     /// Zoom and window size fitted to the monitor (see `theme::fit_to_monitor`).
     fitted: bool,
@@ -1078,11 +1078,11 @@ impl HubApp {
                         ui_kit::note(
                             ui,
                             tr(
-                                "AJAZZ HUB è un progetto indipendente, non affiliato né approvato da AJAZZ. \
-                                 AJAZZ, il logo AJAZZ, i nomi e le fotografie dei prodotti sono di proprietà \
+                                "Cygnus è un progetto indipendente, non affiliato né approvato da AJAZZ. \
+                                 AJAZZ, i nomi e le fotografie dei prodotti sono di proprietà \
                                  dei rispettivi titolari e sono usati solo per identificare le periferiche.",
-                                "AJAZZ HUB is an independent project, not affiliated with or endorsed by \
-                                 AJAZZ. AJAZZ, the AJAZZ logo, the product names and photographs are the \
+                                "Cygnus is an independent project, not affiliated with or endorsed by \
+                                 AJAZZ. AJAZZ, the product names and photographs are the \
                                  property of their respective owners and are used only to identify the devices.",
                             ),
                         );
@@ -1140,8 +1140,8 @@ impl HubApp {
                     ui,
                     tr("Avvia con Windows", "Start with Windows"),
                     tr(
-                        "Apre AJAZZ HUB all'accesso a Windows, così le impostazioni delle periferiche sono attive da subito.",
-                        "Opens AJAZZ HUB when you sign in to Windows, so your devices' settings are active from the start.",
+                        "Apre Cygnus all'accesso a Windows, così le impostazioni delle periferiche sono attive da subito.",
+                        "Opens Cygnus when you sign in to Windows, so your devices' settings are active from the start.",
                     ),
                     |ui| {
                         let mut on = self.autostart;
@@ -2075,24 +2075,14 @@ impl HubApp {
     }
 }
 
-/// The official AJAZZ logo at the top of a sidebar, centred ("AJAZZ HUB"
-/// is only the app's name). True when clicked: it goes home.
+/// The logo at the top of a sidebar, centred. True when clicked: it goes home.
 fn nav_logo(ui: &mut egui::Ui) -> bool {
     ui.add_space(18.0);
     let (row, response) =
         ui.allocate_exact_size(egui::vec2(ui.available_width(), 28.0), egui::Sense::click());
     let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
-    let logo = brand::logo_texture(ui.ctx(), ui.visuals().dark_mode);
-    let [w, h] = logo.resolution();
-    let logo_width = 24.0 * w as f32 / h.max(1) as f32;
-    brand::paint_fitted(
-        ui.painter(),
-        &logo,
-        row.center().x - logo_width / 2.0,
-        row.center().y,
-        24.0,
-        egui::Color32::WHITE,
-    );
+    let left = row.center().x - brand::logo_width(ui, 26.0) / 2.0;
+    brand::paint_logo(ui, left, row.center().y, 26.0);
     let clicked = response
         .on_hover_text(format!("{APP_NAME} v{VERSION}"))
         .clicked();

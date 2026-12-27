@@ -1,9 +1,9 @@
-//! AJAZZ HUB setup and uninstaller: one window in the app's style, with the
+//! Cygnus setup and uninstaller: one window in the app's style, with the
 //! steps on the left, the terms to accept, a progress bar and nothing else.
 //!
-//! `ajazz-hub-setup.exe` installs (the app is appended to it, see
+//! `cygnus-setup.exe` installs (the app is appended to it, see
 //! [`install`]); `uninstall.exe --uninstall` removes everything. The app
-//! updates itself with `ajazz-hub-setup.exe --update <folder> <process>`:
+//! updates itself with `cygnus-setup.exe --update <folder> <process>`:
 //! no window, no questions.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
@@ -32,7 +32,7 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 const TERMS_IT: &str = include_str!("../../../../installer/TERMINI.txt");
 const TERMS_EN: &str = include_str!("../../../../installer/TERMS.txt");
 /// Name eframe stores window data under (nothing is stored any more).
-const STORAGE_NAME: &str = "AJAZZ HUB Setup";
+const STORAGE_NAME: &str = "Cygnus Setup";
 
 fn main() -> eframe::Result {
     let args: Vec<_> = std::env::args_os().collect();
@@ -102,10 +102,12 @@ fn main() -> eframe::Result {
         }),
     );
     // Older setups saved their window under %APPDATA%\AJAZZ HUB Setup.
-    if let Some(data) = eframe::storage_dir(STORAGE_NAME)
-        && let Some(dir) = data.parent()
-    {
-        let _ = std::fs::remove_dir_all(dir);
+    for name in [STORAGE_NAME, "AJAZZ HUB Setup"] {
+        if let Some(data) = eframe::storage_dir(name)
+            && let Some(dir) = data.parent()
+        {
+            let _ = std::fs::remove_dir_all(dir);
+        }
     }
     if uninstall {
         install::delete_self_later();
@@ -273,15 +275,7 @@ impl Setup {
     fn sidebar(&mut self, ui: &mut egui::Ui) {
         let p = palette(ui);
         let rect = ui.max_rect();
-        let logo = brand::logo_texture(ui.ctx(), ui.visuals().dark_mode);
-        brand::paint_fitted(
-            ui.painter(),
-            &logo,
-            rect.left(),
-            rect.top() + 12.0,
-            22.0,
-            Color32::WHITE,
-        );
+        brand::paint_logo(ui, rect.left(), rect.top() + 12.0, 24.0);
         // The panel's right edge.
         let full = ui.clip_rect();
         ui.painter().vline(
@@ -366,8 +360,8 @@ impl Setup {
                     ui,
                     tr("Opzioni di installazione", "Installation options"),
                     &hub_i18n::tr!(
-                        "Installerà AJAZZ HUB {VERSION} sul computer.",
-                        "AJAZZ HUB {VERSION} will be installed on this computer."
+                        "Installerà Cygnus {VERSION} sul computer.",
+                        "Cygnus {VERSION} will be installed on this computer."
                     ),
                 );
                 let size = self.image.installed_size() as f32 / (1024.0 * 1024.0);
@@ -419,8 +413,8 @@ impl Setup {
                         .unwrap_or_else(|| self.dest.clone());
                     if let Some(picked) = rfd::FileDialog::new()
                         .set_title(tr(
-                            "Scegli dove installare AJAZZ HUB",
-                            "Choose where to install AJAZZ HUB",
+                            "Scegli dove installare Cygnus",
+                            "Choose where to install Cygnus",
                         ))
                         .set_directory(start)
                         .pick_folder()
@@ -441,7 +435,7 @@ impl Setup {
             (Step::Terms, _) => {
                 title(
                     ui,
-                    tr("Benvenuto in AJAZZ HUB", "Welcome to AJAZZ HUB"),
+                    tr("Benvenuto in Cygnus", "Welcome to Cygnus"),
                     tr(
                         "Accetta i termini e scegli la lingua per continuare.",
                         "Accept the terms and choose the language to continue.",
@@ -470,10 +464,10 @@ impl Setup {
             (Step::Welcome, true) => {
                 title(
                     ui,
-                    tr("Disinstalla AJAZZ HUB", "Uninstall AJAZZ HUB"),
+                    tr("Disinstalla Cygnus", "Uninstall Cygnus"),
                     tr(
-                        "AJAZZ HUB verrà rimosso completamente dal computer.",
-                        "AJAZZ HUB will be removed completely from this computer.",
+                        "Cygnus verrà rimosso completamente dal computer.",
+                        "Cygnus will be removed completely from this computer.",
                     ),
                 );
                 card(ui, |ui| {
@@ -556,21 +550,17 @@ impl Setup {
                         ui,
                         tr("Disinstallazione completata", "Uninstall completed"),
                         tr(
-                            "AJAZZ HUB è stato rimosso dal computer.",
-                            "AJAZZ HUB has been removed from this computer.",
+                            "Cygnus è stato rimosso dal computer.",
+                            "Cygnus has been removed from this computer.",
                         ),
                     );
                 } else {
                     title(
                         ui,
                         tr("Installazione completata", "Installation completed"),
-                        tr("AJAZZ HUB è pronto all'uso.", "AJAZZ HUB is ready to use."),
+                        tr("Cygnus è pronto all'uso.", "Cygnus is ready to use."),
                     );
-                    checkbox(
-                        ui,
-                        &mut self.launch,
-                        tr("Avvia AJAZZ HUB", "Start AJAZZ HUB"),
-                    );
+                    checkbox(ui, &mut self.launch, tr("Avvia Cygnus", "Start Cygnus"));
                 }
             }
         }
@@ -670,9 +660,9 @@ impl Setup {
 /// The window title in the current language.
 fn window_title(uninstall: bool) -> &'static str {
     if uninstall {
-        tr("Disinstallazione di AJAZZ HUB", "AJAZZ HUB uninstall")
+        tr("Disinstallazione di Cygnus", "Cygnus uninstall")
     } else {
-        tr("Installazione di AJAZZ HUB", "AJAZZ HUB setup")
+        tr("Installazione di Cygnus", "Cygnus setup")
     }
 }
 

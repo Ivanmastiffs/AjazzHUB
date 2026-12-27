@@ -30,7 +30,7 @@ pub struct Tray {
 impl Tray {
     /// Creates the icon. Must run on the UI thread after the event loop exists.
     pub fn create(ctx: &egui::Context) -> Result<Self> {
-        let open = MenuItem::new(tr("Apri AJAZZ HUB", "Open AJAZZ HUB"), true, None);
+        let open = MenuItem::new(tr("Apri Cygnus", "Open Cygnus"), true, None);
         let quit = MenuItem::new(tr("Esci", "Quit"), true, None);
         let menu = Menu::new();
         menu.append_items(&[&open, &PredefinedMenuItem::separator(), &quit])?;
@@ -59,7 +59,7 @@ impl Tray {
 
     /// The menu in the interface language (after a change of language).
     pub fn retranslate(&self) {
-        self.open.set_text(tr("Apri AJAZZ HUB", "Open AJAZZ HUB"));
+        self.open.set_text(tr("Apri Cygnus", "Open Cygnus"));
         self.quit.set_text(tr("Esci", "Quit"));
     }
 }

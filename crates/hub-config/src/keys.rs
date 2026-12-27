@@ -3,7 +3,7 @@
 //! The keyboard cannot report its keymap or macros, and every write replaces a
 //! whole layer (or the whole macro table). This file is the only record of what
 //! the keyboard holds, so a new write can start from it instead of wiping the
-//! user's earlier changes. AJAZZ HUB and `hub-probe` update it after every
+//! user's earlier changes. Cygnus and `hub-probe` update it after every
 //! successful write. Writes made by other programs (the original AJAZZ app) are
 //! not seen.
 

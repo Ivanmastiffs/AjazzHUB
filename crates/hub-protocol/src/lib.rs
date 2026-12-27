@@ -1,7 +1,7 @@
 //! AK820 Pro protocol engine, without I/O.
 //!
 //! - [`frame`]: 64-byte feature payloads and acknowledgements (family B, `0xFF13`).
-//! - [`catalog`]: every command AJAZZ HUB knows, with how well it is verified.
+//! - [`catalog`]: every command Cygnus knows, with how well it is verified.
 //! - [`transport`]: the [`Transport`] trait plus [`MockTransport`] (tests) and
 //!   [`RecordingTransport`] (dry run: records bytes, sends nothing).
 //! - [`session`]: START → command → data → COMMIT → FINISH, FINISH guaranteed.

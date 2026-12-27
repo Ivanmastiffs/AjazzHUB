@@ -1,4 +1,4 @@
-//! AJAZZ HUB desktop application entry point.
+//! Cygnus desktop application entry point.
 //!
 //! Window, settings, logging, single instance, notification-area icon,
 //! read-only device detection, and the "Configuratore" and "Luci" pages.
@@ -45,10 +45,19 @@ mod virtual_keyboard;
 
 use anyhow::{Context as _, Result};
 use hub_config::ConfigStore;
-use hub_core::{APP_ID, APP_NAME, AppPaths, VERSION};
+use hub_core::{APP_ID, APP_NAME, AppPaths, OLD_APP_ID, VERSION};
 use single_instance::SingleInstance;
 
 fn main() -> Result<()> {
+    // Held against a version from when the app was called AJAZZ HUB: the two
+    // must not drive the devices together. Its folders are moved before
+    // anything is read; not by a development build, which would take them
+    // away from the installed app.
+    let old_instance = SingleInstance::new(&format!("{OLD_APP_ID}-single-instance"))
+        .context("cannot create the single-instance lock")?;
+    if old_instance.is_single() && !cfg!(debug_assertions) {
+        hub_core::paths::adopt_old_folders(std::time::Duration::from_secs(5));
+    }
     let paths = AppPaths::standard().context("cannot resolve the user profile folders")?;
     let store = ConfigStore::new(paths.config_file());
     let loaded = store.load_or_default();
@@ -67,7 +76,12 @@ fn main() -> Result<()> {
         .context("cannot create the single-instance lock")?;
     if !instance.is_single() {
         tracing::info!("another instance is already running; showing it");
-        activation::signal_running();
+        activation::signal_running(APP_ID);
+        return Ok(());
+    }
+    if !old_instance.is_single() {
+        tracing::info!("a version with the old name is running; showing it");
+        activation::signal_running(OLD_APP_ID);
         return Ok(());
     }
 
@@ -77,5 +91,6 @@ fn main() -> Result<()> {
         Err(e) => tracing::error!(error = %e, "{APP_NAME} terminated with an error"),
     }
     drop(instance);
+    drop(old_instance);
     result
 }

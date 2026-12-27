@@ -1,4 +1,4 @@
-//! Updates: a new version of AJAZZ HUB (the repository's latest GitHub
+//! Updates: a new version of Cygnus (the repository's latest GitHub
 //! release) and new firmware of the connected devices. Their drivers are
 //! looked at too: missing, or with a problem in Device Manager.
 //!
@@ -10,7 +10,7 @@
 //! The app updates itself: the release's setup is downloaded, checked
 //! against the SHA-256 GitHub publishes for it, and started with `--update`
 //! (see `setup/install.rs`) while the app closes. Firmware is only reported:
-//! AJAZZ HUB never flashes a device. The GoXLR's driver is the only one
+//! Cygnus never flashes a device. The GoXLR's driver is the only one
 //! installed, when missing: see `goxlr/driver_setup.rs`.
 
 use crate::goxlr::driver_setup::{DriverSetup, Outcome};
@@ -169,8 +169,8 @@ impl Updates {
         let args: Vec<String> = std::env::args().collect();
         let greeting = if args.iter().any(|a| a == ARG_UPDATED) {
             Some(Event::Info(tr!(
-                "AJAZZ HUB aggiornata alla versione {VERSION}",
-                "AJAZZ HUB updated to version {VERSION}"
+                "Cygnus aggiornata alla versione {VERSION}",
+                "Cygnus updated to version {VERSION}"
             )))
         } else if args.iter().any(|a| a == ARG_FAILED) {
             Some(Event::Error(
@@ -186,7 +186,7 @@ impl Updates {
         let mut updates = Self {
             ctx: ctx.clone(),
             dir,
-            icon: data_dir.join("notification-icon.png"),
+            icon: data_dir.join(crate::battery::NOTIFICATION_ICON),
             tx,
             rx,
             app: App::Unknown,
@@ -236,14 +236,11 @@ impl Updates {
                 notify(
                     &icon,
                     &tr!(
-                        "AJAZZ HUB {} disponibile",
-                        "AJAZZ HUB {} available",
+                        "Cygnus {} disponibile",
+                        "Cygnus {} available",
                         release.version
                     ),
-                    tr(
-                        "Apri AJAZZ HUB per aggiornare.",
-                        "Open AJAZZ HUB to update.",
-                    ),
+                    tr("Apri Cygnus per aggiornare.", "Open Cygnus to update."),
                 );
             }
             let _ = tx.send(Message::Release(result));
@@ -414,8 +411,8 @@ impl Updates {
                     ui,
                     tr("Controllo automatico", "Automatic check"),
                     tr(
-                        "A ogni avvio cerca nuove versioni di AJAZZ HUB e controlla firmware e driver delle periferiche collegate.",
-                        "At every start, looks for new versions of AJAZZ HUB and checks firmware and drivers of the connected devices.",
+                        "A ogni avvio cerca nuove versioni di Cygnus e controlla firmware e driver delle periferiche collegate.",
+                        "At every start, looks for new versions of Cygnus and checks firmware and drivers of the connected devices.",
                     ),
                     |ui| {
                         ui_kit::toggle(ui, automatic);
@@ -447,7 +444,7 @@ impl Updates {
                     },
                 );
             });
-            ui_kit::section(ui, "AJAZZ HUB", |ui| {
+            ui_kit::section(ui, "Cygnus", |ui| {
                 ui_kit::row(ui, tr("Versione installata", "Installed version"), VERSION);
                 match self.app.clone() {
                     App::Available(release) => {
@@ -552,8 +549,8 @@ impl Updates {
                 ui_kit::card(ui, |ui| {
                     ui.label(
                         egui::RichText::new(tr!(
-                            "AJAZZ HUB {} disponibile",
-                            "AJAZZ HUB {} available",
+                            "Cygnus {} disponibile",
+                            "Cygnus {} available",
                             release.version
                         ))
                         .color(crate::theme::palette(ui).text),
@@ -696,7 +693,7 @@ fn parse_release(body: &[u8]) -> Result<Release, String> {
     let tag = json["tag_name"].as_str().ok_or("release without a tag")?;
     let version = tag.trim_start_matches('v').to_owned();
     parse_version(&version).ok_or("release tag is not a version")?;
-    let name = format!("AJAZZ-HUB-Setup-{version}.exe");
+    let name = format!("Cygnus-Setup-{version}.exe");
     let asset = json["assets"]
         .as_array()
         .and_then(|a| a.iter().find(|a| a["name"].as_str() == Some(&name)))
@@ -752,7 +749,7 @@ fn download(
         return Err(tr("file danneggiato", "damaged file").into());
     }
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    let path = dir.join(format!("AJAZZ-HUB-Setup-{}.exe", release.version));
+    let path = dir.join(format!("Cygnus-Setup-{}.exe", release.version));
     std::fs::write(&path, &r.body).map_err(|e| e.to_string())?;
     Ok(path)
 }
@@ -787,7 +784,7 @@ fn folder_to_update(own: &Path, installed: Option<PathBuf>, usual: PathBuf) -> P
         return own.to_path_buf();
     }
     installed
-        .filter(|dir| dir.join("ajazz-hub.exe").exists())
+        .filter(|dir| dir.join("cygnus.exe").exists())
         .unwrap_or(usual)
 }
 
@@ -795,7 +792,7 @@ fn folder_to_update(own: &Path, installed: Option<PathBuf>, usual: PathBuf) -> P
 fn installed_dir() -> Option<PathBuf> {
     use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_SZ, RegGetValueW};
     let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
-    let key = wide(r"Software\Microsoft\Windows\CurrentVersion\Uninstall\AjazzHub");
+    let key = wide(r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Cygnus");
     let name = wide("InstallLocation");
     let mut text = [0u16; 1024];
     let mut size = size_of_val(&text) as u32;
@@ -820,7 +817,7 @@ fn start_setup(setup: &Path) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let own = exe.parent().ok_or("no folder")?;
     let local = std::env::var_os("LOCALAPPDATA").ok_or("LOCALAPPDATA")?;
-    let usual = Path::new(&local).join("Programs").join("AJAZZ HUB");
+    let usual = Path::new(&local).join("Programs").join("Cygnus");
     let dir = folder_to_update(own, installed_dir(), usual);
     std::process::Command::new(setup)
         .arg("--update")
@@ -918,7 +915,7 @@ mod tests {
         let to = |installed| folder_to_update(&own, installed, usual.clone());
         assert_eq!(to(None), usual);
         assert_eq!(to(Some(there.clone())), usual, "it is not there any more");
-        std::fs::write(there.join("ajazz-hub.exe"), "").unwrap();
+        std::fs::write(there.join("cygnus.exe"), "").unwrap();
         assert_eq!(to(Some(there.clone())), there);
         std::fs::write(own.join("uninstall.exe"), "").unwrap();
         assert_eq!(to(Some(there)), own);
@@ -937,7 +934,7 @@ mod tests {
 
     #[test]
     fn only_the_projects_setup_with_a_checksum_is_accepted() {
-        let name = "AJAZZ-HUB-Setup-1.2.0.exe";
+        let name = "Cygnus-Setup-1.2.0.exe";
         let url = format!("{DOWNLOADS}v1.2.0/{name}");
         let digest = format!("sha256:{}", "a".repeat(64));
         let ok = parse_release(&release_json("v1.2.0", name, &url, &digest)).unwrap();
@@ -1034,7 +1031,7 @@ mod tests {
         ));
         let r = http::get(LATEST_RELEASE, JSON_LIMIT, |_| {}).unwrap();
         let release = parse_release(&r.body).unwrap();
-        let dir = std::env::temp_dir().join("ajazz-hub-update-test");
+        let dir = std::env::temp_dir().join("cygnus-update-test");
         let path = download(&release, &dir, |_| {}).unwrap();
         assert!(std::fs::read(&path).unwrap().ends_with(b"AJZHUBPK"));
         let wrong = Release {

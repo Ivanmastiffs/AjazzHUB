@@ -141,7 +141,7 @@ fn now() -> Option<ClockTime> {
     })
 }
 
-/// Connected keyboards AJAZZ HUB can configure. When the cable is connected
+/// Connected keyboards Cygnus can configure. When the cable is connected
 /// the receiver is left alone: it is the same keyboard, and the cable carries
 /// everything.
 fn targets(snapshot: &Snapshot) -> Vec<&DetectedDevice> {

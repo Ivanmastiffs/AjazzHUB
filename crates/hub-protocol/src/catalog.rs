@@ -20,7 +20,7 @@ pub enum Verification {
     /// Only from static analysis of the vendor app.
     ExternalStatic,
     /// Recorded from the original app on the user's keyboard, not yet sent
-    /// by AJAZZ HUB.
+    /// by Cygnus.
     CapturedFromApp,
     /// Payload layout not known: encoders exist for research only.
     Unknown,
@@ -116,14 +116,14 @@ pub const KEYMAP: CommandSpec = CommandSpec {
     op: op::KEYMAP_BASE,
     name: "Keymap livello base / Fn (04 11, 04 27)",
     verification: Verification::ConfirmedLocally,
-    notes: "Ricostruito da Ghidra su V1.0.0.5. Livello base confermato il 2026-12-09 su             0C45:8009 FW 1.14 (USB): CapsLock→Esc e Home→Stamp (02 00 46) attivi, tutti gli             altri tasti a pagina 0 funzionano come da serigrafia (pagina 0 = default del             firmware), ripristino senza effetti collaterali. Manopola non influenzata.             Livello Fn (04 27) catturato dall'app originale il 2026-12-09: stesso formato             (Fn+J → A = 02 00 04 00 allo slot 62, livello vuoto = funzioni Fn di fabbrica);             confermato da AJAZZ HUB lo stesso giorno, funzioni Fn di fabbrica intatte.",
+    notes: "Ricostruito da Ghidra su V1.0.0.5. Livello base confermato il 2026-12-09 su             0C45:8009 FW 1.14 (USB): CapsLock→Esc e Home→Stamp (02 00 46) attivi, tutti gli             altri tasti a pagina 0 funzionano come da serigrafia (pagina 0 = default del             firmware), ripristino senza effetti collaterali. Manopola non influenzata.             Livello Fn (04 27) catturato dall'app originale il 2026-12-09: stesso formato             (Fn+J → A = 02 00 04 00 allo slot 62, livello vuoto = funzioni Fn di fabbrica);             confermato da Cygnus lo stesso giorno, funzioni Fn di fabbrica intatte.",
 };
 pub const MACROS: CommandSpec = CommandSpec {
     id: "macros",
     op: op::MACRO_DATA,
     name: "Macro (04 19 + 04 15)",
     verification: Verification::ConfirmedLocally,
-    notes: "Formato catturato dall'app originale V1.0.0.5 il 2026-12-09 (proxy hid.dll su una             copia di DeviceDriver.exe) e confermato su 0C45:8009 FW 1.14: macro «X» inviata da             AJAZZ HUB byte per byte identica, F12 → macro 0 «una volta» scrive una sola x.             Nessun START/FINISH; intestazione di 8 B con il numero di record; pause come record             0x50. Riempimento «blocchi interi + 1» visto su una sola dimensione [IPOTESI per             macro più lunghe]. Mouse (0x90/0x10) non catturato.",
+    notes: "Formato catturato dall'app originale V1.0.0.5 il 2026-12-09 (proxy hid.dll su una             copia di DeviceDriver.exe) e confermato su 0C45:8009 FW 1.14: macro «X» inviata da             Cygnus byte per byte identica, F12 → macro 0 «una volta» scrive una sola x.             Nessun START/FINISH; intestazione di 8 B con il numero di record; pause come record             0x50. Riempimento «blocchi interi + 1» visto su una sola dimensione [IPOTESI per             macro più lunghe]. Mouse (0x90/0x10) non catturato.",
 };
 pub const TFT: CommandSpec = CommandSpec {
     id: "tft",
@@ -152,14 +152,14 @@ pub const RGB_READ: CommandSpec = CommandSpec {
     op: op::RGB_READ,
     name: "Lettura colori per tasto (04 F5)",
     verification: Verification::Unknown,
-    notes: "Fonti in contrasto (riviste il 2026-12-08). ak820-center: tabella [id, R, G, B]             ma codice che legge terne RGB spostate di un byte, nessun START/FINISH, pacchetti             a zero inviati tra una lettura e l'altra, nessun test registrato. ak820pro-modder:             «the firmware has no bank read-back». Lo stato mostrato resta quello applicato da             AJAZZ HUB.",
+    notes: "Fonti in contrasto (riviste il 2026-12-08). ak820-center: tabella [id, R, G, B]             ma codice che legge terne RGB spostate di un byte, nessun START/FINISH, pacchetti             a zero inviati tra una lettura e l'altra, nessun test registrato. ak820pro-modder:             «the firmware has no bank read-back». Lo stato mostrato resta quello applicato da             Cygnus.",
 };
 pub const DONGLE: CommandSpec = CommandSpec {
     id: "dongle-24g",
     op: 0,
     name: "Comandi via ricevitore 2.4 GHz (33 B)",
     verification: Verification::ConfirmedLocally,
-    notes: "AJAZZ HUB invia luci on-board (0x05), colori per tasto (0x05 modo personalizzato \
+    notes: "Cygnus invia luci on-board (0x05), colori per tasto (0x05 modo personalizzato \
             + 21 frame 0x14 col banco USB da 576 B tagliato a 28 B, idx 0..20, catturato e \
             confermato il 2026-12-10), orologio (0x0C), tasti del livello base (0x03, len 4, \
             idx = LED, dati = azione USB, un frame per tasto cambiato), tasti del livello Fn \

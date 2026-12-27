@@ -9,7 +9,7 @@ use hub_protocol::ops::{MacroEvent, MacroSet};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
-/// What a mouse slot holds, as last written by AJAZZ HUB.
+/// What a mouse slot holds, as last written by Cygnus.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WrittenMacro {
     pub slot: u8,

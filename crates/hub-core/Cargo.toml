@@ -1,6 +1,6 @@
 [package]
 name = "hub-core"
-description = "AJAZZ HUB application core: paths, logging, application context"
+description = "Cygnus application core: paths, logging, application context"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

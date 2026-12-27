@@ -6,7 +6,7 @@ use std::os::windows::process::CommandExt;
 use std::process::{Command, Stdio};
 
 const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
-const VALUE: &str = "AJAZZ HUB";
+const VALUE: &str = "Cygnus";
 /// No console window flashing when `reg.exe` runs.
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
@@ -59,7 +59,7 @@ pub fn refresh() {
     }
 }
 
-/// Turns start with Windows on the first time AJAZZ HUB runs (the default),
+/// Turns start with Windows on the first time Cygnus runs (the default),
 /// once: afterwards the user's choice stands. Returns whether it is on.
 pub fn apply_default(config: &mut hub_config::AppConfig) -> bool {
     if !config.autostart_default_applied && !cfg!(debug_assertions) {
@@ -71,7 +71,7 @@ pub fn apply_default(config: &mut hub_config::AppConfig) -> bool {
     enabled()
 }
 
-/// True when Windows starts AJAZZ HUB at sign-in.
+/// True when Windows starts Cygnus at sign-in.
 pub fn enabled() -> bool {
     reg(&["query", RUN_KEY, "/v", VALUE])
 }

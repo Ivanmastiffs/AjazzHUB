@@ -1,6 +1,6 @@
 [package]
 name = "hub-config"
-description = "AJAZZ HUB persistent application settings and light profiles"
+description = "Cygnus persistent application settings and light profiles"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

@@ -63,7 +63,7 @@ pub struct DisplayPage {
     /// File (pictures and GIFs) or Editor (pixel by pixel).
     mode: Mode,
     editor: PixelEditor,
-    /// The picture AJAZZ HUB last sent to the display (kept across
+    /// The picture Cygnus last sent to the display (kept across
     /// restarts), and the source being sent right now.
     on_device: Option<Frames>,
     sending: Option<(PathBuf, Fit)>,

@@ -32,7 +32,7 @@ fn days_in_month(year: u16, month: u8) -> u8 {
 /// to Saturday 6.
 ///
 /// Byte 10 of the clock block. The original app sent `03` in every capture,
-/// all taken on Wednesday 2026-12-09 (USB and 2.4 GHz); AJAZZ HUB used to send
+/// all taken on Wednesday 2026-12-09 (USB and 2.4 GHz); Cygnus used to send
 /// a fixed `04` from an external source. Wednesday = 3 fits both Windows' and
 /// ISO counting; Sunday = 0 follows Windows [hypothesis: not captured].
 pub fn weekday(year: u16, month: u8, day: u8) -> u8 {

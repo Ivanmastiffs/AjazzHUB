@@ -4,7 +4,7 @@
 //! Everything here comes from the original app V1.0.0.5 talking to the
 //! receiver on 2026-12-09 (docs/captures/2026-12-09-original-app-24g.txt)
 //! [captured; keep-alive, lighting and clock confirmed on the user's keyboard
-//! on 2026-12-10, `0x02` never sent by AJAZZ HUB]:
+//! on 2026-12-10, `0x02` never sent by Cygnus]:
 //!
 //! - frame: `[00][cmd][len][idx][data 28][checksum]`, checksum = sum of bytes
 //!   1..=31 modulo 256;
@@ -36,7 +36,7 @@
 //!   Music Rhythm (2026-12-19 capture);
 //! - `0x10` / `0x12`: the whole base / Fn layer bank in 21 pieces, sent by
 //!   the app when it switches layer, from its own database; not used by
-//!   AJAZZ HUB;
+//!   Cygnus;
 //! - reply: the same cmd and len, zero data, valid checksum, 7–600 ms later
 //!   (a key takes up to 600 ms).
 //!   Replies can arrive late, after another command: match them by cmd.

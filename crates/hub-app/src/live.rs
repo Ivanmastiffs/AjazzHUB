@@ -4,7 +4,7 @@
 //! effects.
 //!
 //! The effect and colour can change while it runs. Stopping ends the stream
-//! the way the original app does (lights off); then the lighting AJAZZ HUB
+//! the way the original app does (lights off); then the lighting Cygnus
 //! last applied, if any, is sent again so the keyboard is as it was.
 
 use crate::audio::Loopback;
@@ -396,7 +396,7 @@ fn run_dongle(
     )
 }
 
-/// The outcome of a stream, then the lighting AJAZZ HUB last applied sent
+/// The outcome of a stream, then the lighting Cygnus last applied sent
 /// again, if any.
 fn finish(
     device: &DetectedDevice,

@@ -5,7 +5,7 @@ use std::ptr::{null, null_mut};
 use windows_sys::Win32::Networking::WinHttp::*;
 
 /// Nothing about the PC, the user or the app's version.
-const USER_AGENT: &str = "AJAZZ-HUB";
+const USER_AGENT: &str = "Cygnus";
 
 pub struct Response {
     pub status: u32,

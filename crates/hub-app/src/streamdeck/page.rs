@@ -225,7 +225,7 @@ impl Desk {
         self.work(move || {
             pc::start_window_thread();
             let new = rfd::FileDialog::new;
-            let ours = tr("Stream Deck di AJAZZ HUB", "AJAZZ HUB Stream Deck");
+            let ours = tr("Stream Deck di Cygnus", "Cygnus Stream Deck");
             let file = match files {
                 Files::Any => new().pick_file(),
                 Files::Folder => new().pick_folder(),

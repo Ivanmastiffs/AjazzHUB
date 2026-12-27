@@ -5,7 +5,7 @@
 //! gives the same keyboard every time whatever was on it before. A click on
 //! a profile applies it, as on the pages of the other devices.
 //!
-//! New profiles are taken from what AJAZZ HUB last applied to the keyboard,
+//! New profiles are taken from what Cygnus last applied to the keyboard,
 //! so the user's existing changes (Home → Stamp) are part of them. Export
 //! writes a self-contained JSON (picture embedded); import takes one, chosen
 //! or dropped on the page.
@@ -762,7 +762,7 @@ fn steps_len_before_display(out: &Applied) -> usize {
     out.key_writes.len() + usize::from(out.lighting.is_some())
 }
 
-/// The keyboard's configuration as AJAZZ HUB last applied it.
+/// The keyboard's configuration as Cygnus last applied it.
 fn current_state(name: &str, inputs: &Inputs) -> Profile {
     let display = inputs
         .display
@@ -776,7 +776,7 @@ fn current_state(name: &str, inputs: &Inputs) -> Profile {
     )
 }
 
-/// The profile is what the keyboard holds now (as far as AJAZZ HUB knows).
+/// The profile is what the keyboard holds now (as far as Cygnus knows).
 fn matches_keyboard(profile: &Profile, inputs: &Inputs) -> bool {
     if !inputs.lighting_applied || profile.lighting != inputs.lighting {
         return false;

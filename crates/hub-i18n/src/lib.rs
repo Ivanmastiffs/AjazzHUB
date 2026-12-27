@@ -1,4 +1,4 @@
-//! Language of the texts AJAZZ HUB shows: Italian or English.
+//! Language of the texts Cygnus shows: Italian or English.
 //!
 //! Every text is written where it is used, in both languages side by side:
 //! `tr("Applica", "Apply")`, or `tr!("{n} tasti", "{n} keys")` for a text
