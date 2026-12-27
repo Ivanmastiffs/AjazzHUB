@@ -62,7 +62,7 @@ pub fn photo_of(model: Model) -> &'static PhotoAsset {
         Model::Ak33Rgb => &ak33_rgb::PROFILE.photo,
         Model::GoxlrMini => &crate::goxlr::PHOTO,
         Model::G435 => &crate::headset::PHOTO,
-        Model::StreamDeckMini => &crate::streamdeck::PHOTO,
+        Model::StreamDeck => crate::streamdeck::photo(),
     }
 }
 
@@ -72,7 +72,7 @@ pub fn cutout_of(ctx: &egui::Context, model: Model) -> Option<photo_view::Cutout
         // Their background is already transparent.
         Model::GoxlrMini => crate::goxlr::picture(ctx),
         Model::G435 => crate::headset::picture(ctx),
-        Model::StreamDeckMini => crate::streamdeck::picture(ctx),
+        Model::StreamDeck => crate::streamdeck::picture(ctx),
         _ => photo_view::cutout_texture(ctx, photo_of(model)),
     }
 }
