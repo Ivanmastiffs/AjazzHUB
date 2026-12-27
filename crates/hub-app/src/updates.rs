@@ -26,9 +26,9 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 
-const LATEST_RELEASE: &str = "https://api.github.com/repos/Ivanmastiffs/AjazzHUB/releases/latest";
+const LATEST_RELEASE: &str = "https://api.github.com/repos/Ivanmastiffs/Cygnus/releases/latest";
 /// Only files of the project's own releases are ever downloaded.
-const DOWNLOADS: &str = "https://github.com/Ivanmastiffs/AjazzHUB/releases/download/";
+const DOWNLOADS: &str = "https://github.com/Ivanmastiffs/Cygnus/releases/download/";
 /// Where the original mouse app asks for the firmware (`get_fw_version`,
 /// read in AJAZZ Driver (R) 3.2.20). The keyboard's original app has an
 /// empty update address: nothing to ask for it.

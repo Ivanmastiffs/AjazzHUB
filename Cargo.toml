@@ -17,7 +17,7 @@ version = "1.1.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 authors = ["Cygnus contributors"]
-repository = "https://github.com/Ivanmastiffs/AjazzHUB"
+repository = "https://github.com/Ivanmastiffs/Cygnus"
 rust-version = "1.95"
 
 [workspace.dependencies]
