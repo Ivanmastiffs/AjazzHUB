@@ -1078,11 +1078,11 @@ impl HubApp {
                         ui_kit::note(
                             ui,
                             tr(
-                                "Cygnus è un progetto indipendente, non affiliato né approvato da AJAZZ. \
-                                 AJAZZ, i nomi e le fotografie dei prodotti sono di proprietà \
+                                "Cygnus è un progetto indipendente, non affiliato né approvato dai produttori delle \
+                                 periferiche. Marchi, nomi e fotografie dei prodotti sono di proprietà \
                                  dei rispettivi titolari e sono usati solo per identificare le periferiche.",
-                                "Cygnus is an independent project, not affiliated with or endorsed by \
-                                 AJAZZ. AJAZZ, the product names and photographs are the \
+                                "Cygnus is an independent project, not affiliated with or endorsed by the \
+                                 makers of the devices. Trademarks, product names and photographs are the \
                                  property of their respective owners and are used only to identify the devices.",
                             ),
                         );

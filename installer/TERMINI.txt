@@ -3,7 +3,7 @@ Cygnus - Termini e condizioni d'uso
 Leggi con attenzione. Per installare Cygnus devi accettare questi termini.
 
 1. Che cos'è
-Cygnus è un programma per configurare le periferiche AJAZZ (luci, tasti, macro, display, impostazioni). È un progetto indipendente: non è affiliato, approvato o supportato da AJAZZ. AJAZZ, i nomi dei prodotti e le fotografie dei prodotti mostrate nel programma sono di proprietà dei rispettivi titolari; sono usati solo per identificare le periferiche con cui il programma funziona.
+Cygnus è un programma per configurare tastiere, mouse, mixer, cuffie e altre periferiche di produttori diversi. È un progetto indipendente: non è affiliato, approvato o supportato dai produttori delle periferiche. I marchi, i nomi dei prodotti e le fotografie dei prodotti mostrate nel programma sono di proprietà dei rispettivi titolari; sono usati solo per identificare le periferiche con cui il programma funziona.
 
 2. Licenza
 Il programma è distribuito con licenza MIT oppure Apache 2.0, a tua scelta. Puoi usarlo, copiarlo e modificarlo nei limiti di queste licenze.

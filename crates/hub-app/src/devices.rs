@@ -1,4 +1,4 @@
-//! Device detection: the latest snapshot of connected AJAZZ devices.
+//! Device detection: the latest snapshot of connected devices.
 
 use eframe::egui;
 use hub_device::link::{self, Link, LinkWatcher};

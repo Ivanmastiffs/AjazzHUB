@@ -107,7 +107,7 @@ pub enum Support {
     ReadOnly { reason: &'static str },
     /// Recognised; the protocol for this connection is planned for a later phase.
     Planned { reason: &'static str },
-    /// AJAZZ device that Cygnus does not support.
+    /// Known device that Cygnus does not support.
     Unsupported { reason: &'static str },
     /// Must never be touched (bootloader, firmware update).
     Blocked { reason: &'static str },
@@ -129,7 +129,7 @@ impl Support {
             Support::Configurable { .. } => "Supportato",
             Support::ReadOnly { .. } => tr("Solo lettura", "Read only"),
             Support::Planned { .. } => tr("Supporto previsto", "Support planned"),
-            Support::Unsupported { .. } => tr("AJAZZ non supportato", "AJAZZ not supported"),
+            Support::Unsupported { .. } => tr("Non supportato", "Not supported"),
             Support::Blocked { .. } => "Bloccato",
         }
     }

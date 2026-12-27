@@ -1,4 +1,4 @@
-//! Home screen: the connected AJAZZ devices, one at a time on a dark stage.
+//! Home screen: the connected devices, one at a time on a dark stage.
 //! A keyboard and a mouse connected together share the stage, the keyboard
 //! on the left and the mouse on the right.
 //!
@@ -493,13 +493,10 @@ impl Launcher {
             message(
                 ui,
                 stage,
-                tr(
-                    "Nessuna periferica AJAZZ connessa",
-                    "No AJAZZ device connected",
-                ),
+                tr("Nessuna periferica connessa", "No device connected"),
                 Some(tr(
-                    "Collega una periferica AJAZZ con il cavo USB, il ricevitore 2.4 GHz o il Bluetooth, e accendila.",
-                    "Connect an AJAZZ device with the USB cable, the 2.4 GHz receiver or Bluetooth, and switch it on.",
+                    "Collega una periferica supportata con il cavo USB, il ricevitore 2.4 GHz o il Bluetooth, e accendila.",
+                    "Connect a supported device with the USB cable, the 2.4 GHz receiver or Bluetooth, and switch it on.",
                 )),
                 false,
             );

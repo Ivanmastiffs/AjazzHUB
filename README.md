@@ -1,66 +1,88 @@
-# Cygnus
+<p align="center">
+  <img src="docs/banner.png" alt="Cygnus: one app for all your devices" width="100%">
+</p>
 
-A native Windows app for configuring AJAZZ keyboards and mice. It is fast, lightweight, needs no account and works offline.
+Every maker wants its own program running in the background. Cygnus aims to be the only one you need: a **universal hub** for keyboards, mice, audio mixers, headsets and macro pads, whatever the brand. It is a native Windows app, fast and light, with no account, and it works offline.
+
+Today it supports devices from **AJAZZ, TC-Helicon, Logitech and Elgato**. The list grows with every release, and [you can help it grow](CONTRIBUTING.md).
+
+> **Independent project.** Cygnus is not affiliated with, endorsed or supported by the makers of these devices.
+> Their names, product names and product photographs belong to their respective owners.
+> See [Trademarks and images](#trademarks-and-images).
 
 Cygnus was called **AJAZZ HUB** up to version 1.0.9. Installed copies update to the new name on their own, and your settings and profiles are kept.
-
-> **Unofficial project.** Cygnus is not affiliated with, endorsed or supported by AJAZZ.
-> AJAZZ, product names and product photographs belong to their respective owners.
-> See [Trademarks and images](#trademarks-and-images).
 
 [Italiano](#italiano)
 
 <p align="center">
-  <img src="docs/screenshots/home.png" alt="Home: connected devices" width="100%">
+  <img src="docs/screenshots/home.png" alt="Home: the connected devices" width="100%">
 </p>
 <p align="center">
-  <img src="docs/screenshots/keyboard.png" alt="Keyboard configurator" width="49%">
-  <img src="docs/screenshots/mouse.png" alt="Mouse configurator" width="49%">
+  <img src="docs/screenshots/keyboard.png" alt="Keyboard: keys and layers" width="49%">
+  <img src="docs/screenshots/lighting.png" alt="Keyboard: lighting" width="49%">
 </p>
+<p align="center">
+  <img src="docs/screenshots/mouse.png" alt="Mouse: buttons and profiles" width="49%">
+  <img src="docs/screenshots/mixer.png" alt="GoXLR Mini: mixer" width="49%">
+</p>
+<p align="center">
+  <img src="docs/screenshots/streamdeck.png" alt="Stream Deck: keys and actions" width="49%">
+  <img src="docs/screenshots/headset.png" alt="Headset: volumes and microphone" width="49%">
+</p>
+
+<p align="center"><sub>The real interface, with simulated devices and example settings.</sub></p>
 
 ## Why I made it
 
-I've always liked AJAZZ products. The keyboards and mice are well built, look great and cost a fair price. The software has always been the problem. For me the official apps were hard to use, ugly and full of bugs: settings that didn't stick, confusing screens, and features that only half worked.
+It started with my AJAZZ keyboard and mouse. I liked them, but not their software: for me the official apps were hard to use, ugly and full of bugs. So I made my own app: fast, clean, every change applied immediately, and nothing in the way between you and your device.
 
-So I decided to make my own. Cygnus is the app I wanted when I bought my AJAZZ devices: fast, clean, every change applied immediately, and nothing in the way between you and your device.
-
-I'm sharing it so other AJAZZ owners can use it too and, with your help, add support for more devices.
+Then came a mixer, a headset and a Stream Deck, each with its own program. The same idea works for all of them, so the app outgrew its first name. Cygnus is now an attempt at one hub for every device on the desk, built in the open with the help of the people who own them.
 
 ---
 
 ## Features
 
-- **Home with connected devices only.** The home screen shows the devices currently plugged in or paired. It shows battery level where the device reports it, and you can move between devices with the mouse wheel.
-- **Changes apply immediately.** There is no "Apply" button: each change is sent to the device a moment after you make it.
-- **Lighting.** Effects, colours and per-key lighting, plus a music rhythm mode.
-- **Key remapping.** Remap keys and the Fn layer on a virtual keyboard drawn under the device photo.
-- **Macros.** Record and edit macros, then assign them to keys or mouse buttons.
-- **Profiles.** Use the device's onboard profiles, each with its own name. Export a profile to a file and import it on another PC.
-- **Mouse.** Set DPI levels, polling rate, button mapping and sleep time.
-- **Device settings.** Set sleep time and clock sync, and send images to the display on devices that have one.
-- **Tray and autostart.** The app can start with Windows and stay in the notification area. It warns you when a battery runs low.
-- **Updates.** At every start the app looks for a new version and installs it with one click. It also tells you when the manufacturer publishes new firmware for a connected device (where the manufacturer offers a check; currently the AJ179 PRO and the GoXLR Mini) and whether their drivers work. It never installs firmware. The one driver it installs is TC-Helicon's for the GoXLR Mini, when missing: Windows asks for your permission.
-- **Italian and English** interface.
+**For every device**
+
+- **One home screen.** It shows only what is connected, with the battery level where the device reports it.
+- **Changes apply immediately.** There is no "Apply" button.
+- **Tray and autostart.** Cygnus can start with Windows and stay in the notification area. It warns you when a battery runs low.
+- **Updates.** At every start it looks for a new version and installs it with one click. It also tells you about new firmware, where the maker offers a check (currently the AJ179 PRO and the GoXLR Mini), and never installs it.
+- **Italian and English** interface; light, dark and OLED themes.
+
+**By type of device**
+
+- **Keyboards:** key remapping, macros, lighting effects, onboard profiles. On the AK820 Pro also the Fn layer, per-key colours, music rhythm, clock sync and images on the display.
+- **Mice:** DPI levels, polling rate, buttons, macros, onboard profiles and sleep time.
+- **Audio mixers:** volumes, routing, microphone, lighting and profiles, without the maker's app.
+- **Headsets:** headset and microphone volume, microphone test, battery.
+- **Macro pads:** drag actions onto the keys, with pages, folders, profiles and Stream Deck plugins.
 
 ## Supported devices
 
-| Device | USB cable | 2.4 GHz receiver | Bluetooth |
-|---|---|---|---|
-| AJAZZ AK820 Pro (keyboard) | ✅ | ✅ | ✅ |
-| AJAZZ AJ179 PRO (mouse) | ✅ | ✅ (needs more testing) | status only |
-| AJAZZ AK33 RGB (keyboard) | ✅ (keys, lighting, macros, onboard profiles; macros not tested on hardware yet) | not tested | not tested |
-| TC-Helicon GoXLR Mini (audio mixer) | ✅ (new: mixer, lighting, routing, microphone and profiles, still being tested; the app downloads and installs the TC-Helicon driver when it is missing) | — | — |
-| Logitech G435 LIGHTSPEED (headset) | — | ✅ (new, still being tested: volumes, microphone test, battery) | battery and volumes; needs more testing |
-| Elgato Stream Deck Mini | ✅ (new, not tested on the real keys yet: keys, pages, folders, profiles, plugins) | — | — |
-| Elgato Stream Deck, MK.2, XL, Neo, +, + XL, Studio, Pedal and modules | to be tested: written from the documentation, never tried on a real one | — | — |
+| Device | USB cable | 2.4 GHz receiver | Bluetooth | State |
+|---|---|---|---|---|
+| **AJAZZ AK820 Pro** (keyboard) | ✅ | ✅ | ✅ status only | Tested |
+| **AJAZZ AJ179 PRO** (mouse) | ✅ | ✅ | ✅ status only | Tested; the receiver needs more testing |
+| **AJAZZ AK33 RGB** (keyboard) | ✅ | not tested | not tested | Keys, lighting, macros and onboard profiles; macros not tested on hardware yet |
+| **TC-Helicon GoXLR Mini** (audio mixer) | ✅ | — | — | New, still being tested |
+| **Logitech G435 LIGHTSPEED** (headset) | — | ✅ | ✅ | New, still being tested, above all over Bluetooth |
+| **Elgato Stream Deck Mini** (macro pad) | ✅ | — | — | New, its keys not tested on a real one yet |
+| **Other Elgato Stream Decks** (MK.2, XL, Neo, +, + XL, Studio, Pedal, modules) | to be tested | — | — | Written from the documentation, never tried on a real one |
 
-Is your AJAZZ device missing? See [CONTRIBUTING.md](CONTRIBUTING.md). Adding a new device is the main way to help.
+For the GoXLR Mini, Cygnus downloads and installs TC-Helicon's driver when it is missing; Windows asks for your permission. A Stream Deck plugin is a program of its own: install only those you trust.
+
+Is your device missing? [Open an issue](../../issues) or see [CONTRIBUTING.md](CONTRIBUTING.md). Adding a device, of any brand, is the main way to help.
 
 ## Download
 
-Download the setup file from the [Releases](../../releases) page and run it. The installer needs no administrator rights: it installs for the current user only.
+Download **Cygnus-Setup** from the [Releases](../../releases) page and run it. The installer needs no administrator rights: it installs for the current user only.
 
-From version 1.0.1 the app updates itself. If you have 1.0.0, install the latest setup once by hand; your settings are kept.
+Windows SmartScreen may warn you because the installer is not code-signed: click *More info → Run anyway*.
+
+Cygnus then updates itself. Only version 1.0.0 cannot: install the latest setup once by hand, and your settings are kept.
+
+From version 1.1.0, each release also has a file called AJAZZ-HUB-Setup. It is the same installer, there for the automatic update of versions up to 1.0.9.
 
 ## Building from source
 
@@ -107,7 +129,7 @@ Cygnus has no telemetry and no account. Settings are stored on your PC.
 The only network requests are the update checks, which you can turn off in Settings → Updates:
 
 - GitHub (`api.github.com`) is asked for the latest release of this repository, and the setup is downloaded from GitHub when you press Update;
-- the manufacturer's server (`api2.rongyuan.tech`, the one the official mouse app uses) is asked for the latest firmware. The request contains only the model number;
+- for the AJ179 PRO, its manufacturer's server (`api2.rongyuan.tech`, the one the official app uses) is asked for the latest firmware. The request contains only the model number;
 - with a GoXLR Mini connected, the GoXLR Utility server (`utility.frostycoolslug.com`) is asked for its list of the latest firmware and, when the TC-Helicon driver is missing, for the driver's setup.
 
 With a Stream Deck, opening its Plugins page also reads the public plugin catalogue of the OpenAction project (`openactionapi.github.io`); a plugin is downloaded from its author's page only when you press Install. A plugin is a program of its own and may use the network as it likes: install only those you trust.
@@ -116,15 +138,13 @@ As with any internet request, these servers see your IP address.
 
 ## Trademarks and images
 
-Cygnus is an independent, community project. It is **not affiliated with, endorsed, sponsored or supported by AJAZZ** or its parent company.
+Cygnus is an independent, community project. It is **not affiliated with, endorsed, sponsored or supported by** AJAZZ, TC-Helicon, Logitech, Elgato or any other maker of the devices it works with.
 
-**AJAZZ**, product names (for example *AK820 Pro* and *AJ179 PRO*) and the **product photographs** shown in the app and in this repository are the **property of their respective owners**. They are used only to identify the devices the software works with. The project claims no ownership of them, and the open-source licence below does **not** cover them. See [NOTICE](NOTICE).
+**AJAZZ**, **TC-Helicon**, **GoXLR**, **Logitech**, **LIGHTSPEED**, **Elgato**, **Stream Deck**, the other product names and the **product photographs** shown in the app and in this repository are the **property of their respective owners**. They are used only to identify the devices the software works with. The project claims no ownership of them, and the open-source licence below does **not** cover them. [NOTICE](NOTICE) lists them with their sources.
 
-**GoXLR** and **TC-Helicon** are trademarks of their respective owners, and this project is not affiliated with them. The photos of the GoXLR Mini belong to TC-Helicon and are not covered by the licence below. The drawing of the mixer, and the way the device is controlled, come from [GoXLR Utility](https://github.com/GoXLR-on-Linux/goxlr-utility) (MIT License, © Craig McLure, Nathan Adams), which is not affiliated with this project either.
+The drawing of the GoXLR Mini, and the way the device is controlled, come from [GoXLR Utility](https://github.com/GoXLR-on-Linux/goxlr-utility) (MIT License, © Craig McLure, Nathan Adams), which is not affiliated with this project either.
 
-**Logitech**, **LIGHTSPEED**, **Elgato** and **Stream Deck** are trademarks of their respective owners, and this project is not affiliated with them. The photos of the G435 and of the Stream Deck Mini belong to their owners and are not covered by the licence below. See [NOTICE](NOTICE).
-
-If you represent AJAZZ or another owner and want any material changed or removed, please open an issue.
+If you represent one of the owners and want any material changed or removed, please open an issue.
 
 ## License
 
@@ -136,19 +156,34 @@ The software is provided "as is", without warranty. Changing device settings is 
 
 ## Italiano
 
-### Perché l'ho fatta
+Ogni produttore vuole il proprio programma sempre aperto. **Cygnus** vuole essere l'unico che ti serve: un **hub universale** per tastiere, mouse, mixer audio, cuffie e macro pad, di qualunque marca. È un'app nativa per Windows, veloce e leggera, senza account, e funziona anche senza internet.
 
-I prodotti AJAZZ mi sono sempre piaciuti: tastiere e mouse ben costruiti, belli e a un prezzo onesto. Il problema è sempre stato il software. Per me le app ufficiali erano scomode da usare, brutte e piene di bug. Così ho deciso di farla io: Cygnus è l'app che avrei voluto trovare quando ho comprato le mie periferiche AJAZZ. La condivido perché possa servire anche ad altri e perché, con l'aiuto della community, supporti sempre più periferiche.
+Oggi supporta periferiche **AJAZZ, TC-Helicon, Logitech ed Elgato**, e l'elenco cresce a ogni versione.
 
-### Cos'è
 Fino alla versione 1.0.9 Cygnus si chiamava **AJAZZ HUB**. Le copie installate passano da sole al nuovo nome con l'aggiornamento, e impostazioni e profili restano.
 
-**Cygnus** è un'app nativa per Windows per configurare tastiere e mouse AJAZZ: illuminazione, tasti, livello Fn, macro, profili, DPI, polling rate, sospensione, sincronizzazione dell'orologio e display. Le modifiche vengono applicate subito, senza tasto "Applica". L'app non ha bisogno di account e funziona anche senza internet. A ogni avvio controlla se ci sono nuove versioni e si aggiorna con un clic; il controllo si può disattivare in Impostazioni → Aggiornamenti.
+### Perché l'ho fatta
 
-**Progetto non ufficiale.** Cygnus è un progetto indipendente: **non è affiliato, approvato, sponsorizzato o supportato da AJAZZ**. AJAZZ, i nomi dei prodotti e le fotografie dei prodotti presenti nell'app e nel repository sono **di proprietà dei rispettivi titolari**. Sono usati solo per identificare le periferiche compatibili e non sono coperti dalla licenza del codice.
+Tutto è partito dalla mia tastiera e dal mio mouse AJAZZ. Mi piacevano, ma il loro software no: per me le app ufficiali erano scomode, brutte e piene di bug. Così ho fatto la mia: veloce, pulita, con ogni modifica applicata subito.
 
-Dalla versione 1.0.7 l'app comanda anche il mixer **GoXLR Mini** di TC-Helicon: volumi, luci, instradamento, microfono e profili. È una parte nuova, ancora in fase di test. Se il driver TC-Helicon manca, l'app lo scarica e lo installa; Windows chiede il permesso.
+Poi sono arrivati un mixer, delle cuffie e uno Stream Deck, ognuno con il suo programma. La stessa idea vale per tutti, e il primo nome è diventato stretto. Cygnus prova a essere un solo hub per tutto quello che hai sulla scrivania, costruito insieme a chi quelle periferiche le possiede.
 
-Con la 1.0.9 si aggiungono le cuffie **Logitech G435 LIGHTSPEED** (volumi, prova del microfono, batteria) e **Elgato Stream Deck Mini** (tasti, pagine, cartelle, profili e plugin). Gli altri modelli di Stream Deck (MK.2, XL, Neo, +, + XL, Studio, Pedal e moduli) sono scritti seguendo la documentazione e sono da testare: nessuno è stato provato su un dispositivo vero. Sono parti nuove, ancora in fase di test: i tasti dello Stream Deck non sono ancora stati provati sul dispositivo vero. La pagina Plugin legge da internet il catalogo pubblico del progetto OpenAction e scarica un plugin, dalla pagina del suo autore, solo quando premi Installa. Un plugin è un programma: installa solo quelli di cui ti fidi. Logitech, Elgato e Stream Deck sono marchi dei rispettivi proprietari e il progetto non è affiliato con loro.
+### Periferiche supportate
 
-Vuoi aggiungere la tua periferica AJAZZ? Leggi [CONTRIBUTING.md](CONTRIBUTING.md).
+- **AJAZZ AK820 Pro** e **AJ179 PRO**: provate con cavo e ricevitore 2.4 GHz; il ricevitore del mouse va provato ancora. In Bluetooth si vede solo lo stato.
+- **AJAZZ AK33 RGB**: con il cavo; le macro non sono ancora state provate su una tastiera vera.
+- **TC-Helicon GoXLR Mini**: volumi, luci, instradamento, microfono e profili. È una parte nuova, ancora in prova. Se il driver manca, Cygnus lo scarica e lo installa; Windows chiede il permesso.
+- **Logitech G435 LIGHTSPEED**: volumi, prova del microfono e batteria. È una parte nuova, ancora in prova.
+- **Elgato Stream Deck Mini**: tasti, pagine, cartelle, profili e plugin; i tasti non sono ancora stati provati su un dispositivo vero. Gli altri modelli seguono la documentazione e sono tutti da provare.
+
+Un plugin è un programma: installa solo quelli di cui ti fidi.
+
+Vuoi aggiungere la tua periferica, di qualunque marca? Leggi [CONTRIBUTING.md](CONTRIBUTING.md).
+
+### Come si installa
+
+Scarica **Cygnus-Setup** dalla pagina [Releases](../../releases) e aprilo: non servono permessi di amministratore. Gli aggiornamenti successivi si installano con un clic; il controllo automatico si può disattivare in Impostazioni → Aggiornamenti.
+
+### Progetto indipendente
+
+Cygnus **non è affiliato, approvato, sponsorizzato o supportato dai produttori** delle periferiche. Marchi, nomi e fotografie dei prodotti sono **di proprietà dei rispettivi titolari**: sono usati solo per identificare le periferiche compatibili e non sono coperti dalla licenza del codice.

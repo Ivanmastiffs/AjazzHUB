@@ -3,7 +3,7 @@ Cygnus - Terms and conditions of use
 Please read carefully. To install Cygnus you must accept these terms.
 
 1. What it is
-Cygnus is a program to configure AJAZZ devices (lighting, keys, macros, display, settings). It is an independent project: it is not affiliated with, endorsed or supported by AJAZZ. AJAZZ, the product names and the product photographs shown in the program are the property of their respective owners; they are used only to identify the devices the program works with.
+Cygnus is a program to configure keyboards, mice, mixers, headsets and other devices of different makers. It is an independent project: it is not affiliated with, endorsed or supported by the makers of the devices. The trademarks, the product names and the product photographs shown in the program are the property of their respective owners; they are used only to identify the devices the program works with.
 
 2. Licence
 The program is distributed under the MIT licence or the Apache 2.0 licence, at your choice. You may use, copy and modify it within the limits of these licences.

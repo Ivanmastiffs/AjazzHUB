@@ -4,20 +4,23 @@ Copyright (c) Cygnus contributors
 The source code of this project is licensed under the MIT License or the
 Apache License 2.0, at your option (see LICENSE-MIT and LICENSE-APACHE).
 
-NOT AFFILIATED WITH AJAZZ
+NOT AFFILIATED WITH THE MAKERS OF THE DEVICES
 Cygnus is an independent community project. It is not affiliated with,
-endorsed, sponsored or supported by AJAZZ or its parent company.
+endorsed, sponsored or supported by AJAZZ, TC-Helicon, Logitech, Elgato or
+any other maker of the devices it works with, nor by their parent companies.
 
 THIRD-PARTY TRADEMARKS AND IMAGES
-"AJAZZ", the product names (for example "AK820 Pro" and
-"AJ179 PRO") and the product photographs and images included in this
-repository and shown in the software are the property of their respective
-owners. They are used only to identify the devices the software works
-with. This project claims no ownership of them, and the open-source licences
-above do NOT apply to them.
+The names of the makers, the product names (for example "AK820 Pro",
+"GoXLR Mini", "G435" and "Stream Deck") and the product photographs and
+images included in this repository and shown in the software are the
+property of their respective owners. They are used only to identify the
+devices the software works with. This project claims no ownership of them,
+and the open-source licences above do NOT apply to them. The screenshots in
+docs/screenshots show the same product images.
 
-Files concerned include:
-  crates/hub-app/assets/official/  (product photographs)
+AJAZZ
+The photographs in crates/hub-app/assets/official/ are AJAZZ's own product
+photographs. "AJAZZ" and its product names belong to their owner.
 
 GOXLR MINI
 The photo crates/hub-app/assets/goxlr/goxlr-mini-photo.png is TC-Helicon's
