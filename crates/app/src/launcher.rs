@@ -192,6 +192,8 @@ pub struct Backdrop {
     /// The symbol of the maker behind the device, its opacity and the stage
     /// it is on.
     symbol: Option<(Model, logo::Place, f32, Rect)>,
+    /// Colour of the stage: the letters cover the symbol with it.
+    behind: Color32,
 }
 
 /// Distance between the two lines of a name, in sizes of its letters.
@@ -199,7 +201,7 @@ const LINE: f32 = 0.9;
 
 /// The lines a name is written on, centred over the device, and the size of
 /// its letters. `space` is how wide the lines may be, and how tall the room
-/// between the symbol of the maker and the photo is. A name that would be
+/// between the top of the maker's symbol and the photo is. A name that would be
 /// small on one line goes on two.
 fn name_lines(name: &str, photo: Vec2, space: Vec2) -> (Vec<String>, f32) {
     // Sized as for a keyboard-wide product, so a narrow device (a mouse)
@@ -961,8 +963,7 @@ fn device(
     let painter = ui.painter_at(stage);
 
     // Large model name behind the device: the foot of the letters is hidden
-    // by the product, as if it rose from behind it, and it fades from top
-    // to bottom into the stage.
+    // by the product, as if it rose from behind it, in a light shade.
     // Laid out as at rest, so that the lines do not change while it glides.
     let photo_top = stage.height() * MIDDLE - photo_size.y / scale / 2.0;
     let space = vec2(cell.width(), stage.top() + photo_top - logo::line(stage));
@@ -970,9 +971,9 @@ fn device(
     let letters = letters_size(at_rest);
     let name_size = at_rest * scale;
     let (top_alpha, foot_alpha) = if ui.visuals().dark_mode {
-        (0.46, 0.04)
+        (0.94, 0.30)
     } else {
-        (0.36, 0.03)
+        (0.86, 0.26)
     };
     let backdrop = Backdrop {
         lines,
@@ -989,6 +990,7 @@ fn device(
             let at = logo::place(stage, centre.x, scale);
             (m, at, opacity * (1.0 + 0.3 * hover), stage)
         }),
+        behind: p.stage,
     };
     // Coming back to this page the name rises from behind the device. While
     // it moves it is cut at the photo's top edge: the photo may still be
@@ -1227,9 +1229,8 @@ fn device(
 
 /// Text centred on `bottom_centre` (bottom of its box) with a vertical fade:
 /// `alpha.0` at the top of the letters, `alpha.1` at their foot. egui text
-/// has one colour, so the text is drawn once per horizontal band, each band
-/// clipped to its strip and tinted with its own alpha. Band edges fall on
-/// physical pixels, so the strips join without seams.
+/// has one colour, so the rectangle of each letter is cut in slices, whose
+/// corners have the colour of their height: the shade has no steps.
 fn backdrop_name(
     painter: &egui::Painter,
     text: &str,
@@ -1239,47 +1240,54 @@ fn backdrop_name(
     color: Color32,
     alpha: (f32, f32),
 ) {
-    const BANDS: usize = 28;
+    const SLICES: usize = 16;
     let galley = painter.layout_no_wrap(text.to_owned(), theme::semibold(letters), color);
     let scale = size / letters;
     let text_size = galley.size() * scale;
     let origin = bottom_centre - vec2(text_size.x / 2.0, text_size.y);
-    let text_rect = Rect::from_min_size(origin, text_size);
     let mut name = egui::epaint::TextShape::new(Pos2::ZERO, galley, color);
     name.transform(egui::emath::TSTransform::new(origin.to_vec2(), scale));
     // Capitals span roughly 20 %..80 % of the text box.
-    let (cap_top, cap_foot) = (
-        text_rect.top() + text_rect.height() * 0.2,
-        text_rect.top() + text_rect.height() * 0.8,
-    );
-    let pixels_per_point = painter.ctx().pixels_per_point();
-    let snap = |y: f32| (y * pixels_per_point).round() / pixels_per_point;
-    let clip = painter.clip_rect();
-    for band in 0..BANDS {
-        let y0 = snap(egui::lerp(
-            text_rect.top()..=text_rect.bottom(),
-            band as f32 / BANDS as f32,
-        ));
-        let y1 = snap(egui::lerp(
-            text_rect.top()..=text_rect.bottom(),
-            (band + 1) as f32 / BANDS as f32,
-        ));
-        if y1 <= y0 {
-            continue;
+    let (cap_top, cap_foot) = (text_size.y * 0.2, text_size.y * 0.8);
+    let shade = |y: f32| {
+        let t = ((y - cap_top) / (cap_foot - cap_top)).clamp(0.0, 1.0);
+        // Full for most of its height, in the shade only near the product,
+        // as if it came out from behind it.
+        color.gamma_multiply(egui::lerp(alpha.0..=alpha.1, t * t * t))
+    };
+    for placed in &mut std::sync::Arc::make_mut(&mut name.galley).rows {
+        let top = placed.pos.y;
+        let visuals = &mut std::sync::Arc::make_mut(&mut placed.row).visuals;
+        let mut mesh = egui::Mesh::default();
+        // Four corners a letter: the first is the top left one, the last
+        // the bottom right one.
+        for letter in visuals.mesh.vertices.as_chunks::<4>().0 {
+            let (a, z) = (letter[0], letter[3]);
+            let first = mesh.vertices.len() as u32;
+            for slice in 0..=SLICES {
+                let t = slice as f32 / SLICES as f32;
+                let y = egui::lerp(a.pos.y..=z.pos.y, t);
+                let v = egui::lerp(a.uv.y..=z.uv.y, t);
+                let color = shade(top + y);
+                for corner in [&a, &z] {
+                    mesh.vertices.push(egui::epaint::Vertex {
+                        pos: pos2(corner.pos.x, y),
+                        uv: pos2(corner.uv.x, v),
+                        color,
+                    });
+                }
+            }
+            for slice in 0..SLICES as u32 {
+                let k = first + slice * 2;
+                mesh.add_triangle(k, k + 1, k + 2);
+                mesh.add_triangle(k + 2, k + 1, k + 3);
+            }
         }
-        let t = (((y0 + y1) / 2.0 - cap_top) / (cap_foot - cap_top)).clamp(0.0, 1.0);
-        // Ease-in: stays bright on the upper half, fades near the product.
-        let a = egui::lerp(alpha.0..=alpha.1, t * t);
-        let strip = Rect::from_x_y_ranges(text_rect.x_range(), y0..=y1).intersect(clip);
-        if strip.is_negative() || a <= 0.0 {
-            continue;
-        }
-        let banded = painter.with_clip_rect(strip);
-        banded.add(
-            name.clone()
-                .with_override_text_color(color.gamma_multiply(a)),
-        );
+        mesh.texture_id = visuals.mesh.texture_id;
+        visuals.glyph_vertex_range = 0..mesh.vertices.len();
+        visuals.mesh = mesh;
     }
+    painter.add(name);
 }
 
 /// Round, borderless icon button with a soft hover fill.
@@ -1593,14 +1601,30 @@ impl Backdrop {
             let foot = if i == last {
                 self.alpha.1
             } else {
-                self.alpha.0 * 0.7
+                self.alpha.0
             };
+            let bottom = self.bottom + vec2(0.0, drop - up);
+            // The letters let light through: without this the edges of the
+            // symbol would cross them.
+            if let Some((_, _, strength, _)) = self.symbol {
+                let cover = (strength * opacity).min(1.0);
+                let cover = (cover, cover);
+                backdrop_name(
+                    painter,
+                    line,
+                    self.size,
+                    self.letters,
+                    bottom,
+                    self.behind,
+                    cover,
+                );
+            }
             backdrop_name(
                 painter,
                 line,
                 self.size,
                 self.letters,
-                self.bottom + vec2(0.0, drop - up),
+                bottom,
                 color,
                 (self.alpha.0 * opacity, foot * opacity),
             );

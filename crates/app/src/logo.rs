@@ -1,5 +1,5 @@
-//! The maker's symbol behind its device on the home, faint and fading
-//! downwards, so that the brand is clear at once.
+//! The maker's symbol behind the name of its device on the home, faint and
+//! fading downwards, so that the brand is clear at once.
 
 use crate::configurator::photo_view::transparent_texture;
 use device::Model;
@@ -7,12 +7,12 @@ use eframe::egui::{self, Color32, Painter, Rect, Vec2, pos2};
 
 /// How strong it is at the top and at its foot.
 const TOP: f32 = 0.20;
-const FOOT: f32 = 0.06;
+const FOOT: f32 = 0.0;
 
 /// The square every symbol fills, from the top of the stage, as parts of its
 /// height: the same for all, whatever the device, so they are always level.
-const START: f32 = 0.05;
-const SIDE: f32 = 0.155;
+const START: f32 = 0.15;
+const SIDE: f32 = 0.22;
 
 /// The symbol of the maker, white on nothing (see NOTICE), without its name.
 fn of(model: Model) -> (&'static str, &'static [u8]) {
@@ -54,9 +54,10 @@ impl Place {
     }
 }
 
-/// The line the names must stay under.
+/// The top of the symbols: the names stay under it, so that the symbol
+/// always shows above them.
 pub fn line(stage: Rect) -> f32 {
-    stage.top() + stage.height() * (START + SIDE)
+    stage.top() + stage.height() * START
 }
 
 /// Places the symbol of a device whose centre is at `x`; `scale` is the one
@@ -131,7 +132,7 @@ mod tests {
         let (a, b) = (place(stage, 476.0, 1.0), place(stage, 1244.0, 1.0));
         assert_eq!(a.square.y_range(), b.square.y_range());
         assert!(a.square.top() > stage.top());
-        assert!((a.square.bottom() - line(stage)).abs() < 0.01);
+        assert!((a.square.top() - line(stage)).abs() < 0.01);
         let gone = a.sunk(1.0);
         assert!((gone.square.top() - gone.foot).abs() < 0.01, "{gone:?}");
         assert_eq!(a.sunk(0.0).square, a.square);
