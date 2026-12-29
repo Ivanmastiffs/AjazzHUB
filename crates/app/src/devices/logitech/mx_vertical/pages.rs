@@ -4,6 +4,7 @@ use super::fields::{self, Level, computers};
 use super::model::{Action, Button, Config, Program, SCROLL, Setup, Speed};
 use super::worker::Link;
 use super::{Ask, MxVertical, Page, panel, photo};
+use crate::configurator::callout::{Callout, Says};
 use crate::configurator::layout::{self, Part};
 use crate::configurator::photo_view::{self, PhotoView};
 use crate::configurator::{PREVIEW_HEIGHT, profile::Element};
@@ -197,30 +198,27 @@ impl MxVertical {
         let gone = (1.0 - reveal).max(layout::panel_out(ui.ctx()));
         let shift = vec2(-24.0 * gone, 0.0);
         let setup = self.setup();
-        let accent = palette(ui).accent;
-        // On the buttons that do something else than out of the box.
-        let badge = |painter: &egui::Painter, m: &photo_view::Mapping, e: &Element| {
-            let button = Button::ALL.iter().find(|b| b.id() == e.id);
-            if button.is_some_and(|b| !setup.action(*b).is_usual()) {
-                let b = m.bounds(e);
-                let r = (b.width().min(b.height()) * 0.12).clamp(3.0, 5.0);
-                kit::changed_dot(painter, b.center(), r, accent);
-            }
-        };
-        let does = |e: &Element| {
+        let says = |e: &Element| {
             let button = Button::ALL.into_iter().find(|b| b.id() == e.id)?;
-            Some(setup.summary(button))
+            let action = setup.action(button);
+            Some(Says {
+                does: action.summary(),
+                changed: !action.is_usual(),
+            })
         };
         let show = |ui: &mut egui::Ui, id: &str, profile, rect, opacity: f32, flies: bool| {
             let mut view = PhotoView::new(id);
             view.selected = selected;
             view.flies = flies;
-            view.does = &does;
+            view.callout = Some(Callout {
+                area: area.expand2(egui::vec2(8.0, 0.0)),
+                says: &says,
+            });
             ui.scope(|ui| {
                 if opacity < 1.0 {
                     ui.multiply_opacity(opacity);
                 }
-                view.show(ui, profile, rect, badge)
+                view.show(ui, profile, rect, |_, _, _| {})
             })
             .inner
         };
@@ -288,7 +286,8 @@ impl MxVertical {
                 let name = self.program_name();
                 kit::row(ui, tr("Impostazioni per", "Settings for"), name);
             }
-            kit::changed_row(ui, self.setup().changed());
+            let changed = self.setup().changed().to_string();
+            kit::row(ui, tr("Pulsanti modificati", "Changed buttons"), changed);
             kit::row(ui, "DPI", self.dpi_words());
             if let Some(battery) = self.battery_label() {
                 kit::row(ui, tr("Batteria", "Battery"), battery);

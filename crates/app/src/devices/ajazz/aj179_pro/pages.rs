@@ -3,6 +3,7 @@
 use super::actions::{self, Draft};
 use super::photo::{self, DPI_BUTTON};
 use super::{Event, Mouse};
+use crate::configurator::callout::{Callout, Says};
 use crate::configurator::layout::{self, Part};
 use crate::configurator::photo_view::{self, PhotoView};
 use crate::configurator::{
@@ -158,34 +159,37 @@ impl Pages {
         );
         let gone = (1.0 - reveal).max(layout::panel_out(ui.ctx()));
         let shift = egui::vec2(-24.0 * gone, 0.0);
-        let accent = palette(ui).accent;
-        let keys = mouse.state.as_ref().map(|s| *s.keys());
-        // Badge on buttons that do something else than out of the box.
-        let badge = |painter: &egui::Painter, m: &photo_view::Mapping, e: &Element| {
-            let changed = photo::button(e.id)
-                .zip(keys)
-                .is_some_and(|(b, k)| proto::action_of(&k, b) != b.default_action());
-            if changed {
-                let b = m.bounds(e);
-                let r = (b.width().min(b.height()) * 0.12).clamp(2.5, 5.0);
-                let c = Pos2::new(b.max.x - r * 2.0, b.min.y + r * 2.0);
-                kit::changed_dot(painter, c, r, accent);
-            }
+        let says = |e: &Element| {
+            let button = photo::button(e.id)?;
+            let keys = mouse.state.as_ref()?.keys();
+            let changed = proto::action_of(keys, button) != button.default_action();
+            let does = if changed {
+                describe(mouse, button)
+            } else {
+                tr("Come in origine", "As usual").to_owned()
+            };
+            Some(Says { does, changed })
         };
-        let does = |e: &Element| {
-            mouse.state.as_ref()?;
-            Some(describe(mouse, photo::button(e.id)?))
+        // The clicks are not to be changed: only put back, if the
+        // original's software changed them.
+        let interactive = |e: &Element| {
+            !photo::button(e.id).is_some_and(Button::is_click)
+                || says(e).is_some_and(|says| says.changed)
         };
         let show = |ui: &mut egui::Ui, id: &str, profile, rect, opacity: f32, flies: bool| {
             let mut view = PhotoView::new(id);
+            view.interactive = &interactive;
             view.selected = selected;
             view.flies = flies;
-            view.does = &does;
+            view.callout = Some(Callout {
+                area: area.expand2(egui::vec2(8.0, 0.0)),
+                says: &says,
+            });
             ui.scope(|ui| {
                 if opacity < 1.0 {
                     ui.multiply_opacity(opacity);
                 }
-                view.show(ui, profile, rect, &badge)
+                view.show(ui, profile, rect, |_, _, _| {})
             })
             .inner
         };
@@ -206,6 +210,9 @@ impl Pages {
             if hidden { 0.0 } else { 1.0 },
             true,
         );
+        let put_back = selected
+            .and_then(photo::element)
+            .is_some_and(|(_, e)| !interactive(e));
         self.photo_rect = Some(out.mapping.image_rect);
         if let Some(e) = out.clicked.or(side_out.clicked) {
             self.select(Some(e.id));
@@ -213,6 +220,9 @@ impl Pages {
             self.select(None);
         }
         if ui.input(|i| i.key_pressed(egui::Key::Escape)) && !ui.ctx().egui_wants_keyboard_input() {
+            self.select(None);
+        }
+        if put_back {
             self.select(None);
         }
         // Under both views where they rest, so the switch never follows
@@ -327,9 +337,11 @@ impl Pages {
                     .color(palette(ui).text),
             );
         });
-        kit::section(ui, tr("Modifica", "Edit"), |ui| {
-            actions::editor(ui, button, &mut draft, &macros, &slots);
-        });
+        if !button.is_click() {
+            kit::section(ui, tr("Modifica", "Edit"), |ui| {
+                actions::editor(ui, button, &mut draft, &macros, &slots);
+            });
+        }
         let pending = draft != saved;
         let valid = actions::valid(button, draft.action, &slots);
         let default = Draft {
@@ -766,7 +778,11 @@ fn overview(ui: &mut egui::Ui, mouse: &Mouse) {
             .iter()
             .filter(|b| proto::action_of(s.keys(), **b) != b.default_action())
             .count();
-        kit::changed_row(ui, changed);
+        kit::row(
+            ui,
+            tr("Pulsanti modificati", "Changed buttons"),
+            changed.to_string(),
+        );
         if let Some(l) = s.dpi.levels.get(usize::from(s.dpi.current)) {
             kit::row(ui, "DPI", l.x.to_string());
         }

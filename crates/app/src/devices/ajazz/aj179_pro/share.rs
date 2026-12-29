@@ -121,6 +121,12 @@ pub fn read(name: String, content: &Value) -> Result<Import, String> {
                 action => Does::Plain(action),
             },
         };
+        // The clicks are not to be changed, whatever the file says.
+        let does = if b.is_click() {
+            Does::Plain(b.default_action())
+        } else {
+            does
+        };
         buttons.push((b, does));
     }
     let mut levels = Vec::new();
@@ -269,6 +275,20 @@ mod tests {
             profiles: [keys; proto::PROFILES as usize],
             max_rate: 1000,
         }
+    }
+
+    /// A file made with another version, or by hand.
+    #[test]
+    fn the_clicks_stay_clicks() {
+        let mut s = state();
+        bind(&mut s, Button::Left, Action::Disabled);
+        bind(&mut s, Button::Back, Action::Disabled);
+        let (content, _) = export(&s, &MouseMacros::default());
+        let import = read("x".into(), &content).unwrap();
+        let does = |b| import.buttons.iter().find(|(of, _)| *of == b).unwrap().1;
+        let usual = Button::Left.default_action();
+        assert_eq!(does(Button::Left), Does::Plain(usual));
+        assert_eq!(does(Button::Back), Does::Plain(Action::Disabled));
     }
 
     fn bind(state: &mut State, b: Button, action: Action) {

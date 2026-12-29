@@ -6,6 +6,7 @@
 //! frame from the rectangle the photo is drawn in: resizing the window or
 //! changing the DPI scale moves the photo and its hotspots together.
 
+use super::callout::{self, Callout};
 use super::profile::{DeviceProfile, Element, NormRect, PhotoAsset, Shape};
 use eframe::egui::{
     self, Align2, Color32, CornerRadius, FontId, Id, LayerId, Order, Painter, Pos2, Rect, Response,
@@ -517,8 +518,9 @@ pub struct PhotoView<'a> {
     pub interactive: &'a dyn Fn(&Element) -> bool,
     /// Show the element name next to the hovered element.
     pub hover_labels: bool,
-    /// What the element does now, beside its name; `None`: the name only.
-    pub does: &'a dyn Fn(&Element) -> Option<String>,
+    /// Present the hovered element with a line and a box, instead of the
+    /// small name.
+    pub callout: Option<Callout<'a>>,
     /// Elements outlined in the accent colour, at `marked_strength` (0..1,
     /// for fading): on the Fn layer, the keys it cannot remap, as the
     /// original app shows them. The rest of the photo stays as it is.
@@ -541,7 +543,7 @@ impl<'a> PhotoView<'a> {
             selected: None,
             interactive: &|_| true,
             hover_labels: true,
-            does: &|_| None,
+            callout: None,
             marked: &[],
             marked_strength: 0.0,
             underlay: None,
@@ -647,18 +649,30 @@ impl<'a> PhotoView<'a> {
         for e in profile.elements.iter().filter(interactive) {
             let is_hovered = hovered.is_some_and(|h| h.id == e.id);
             let is_selected = self.selected == Some(e.id);
-            let t = ctx.animate_bool_with_time(id.with(e.id), is_hovered, crate::theme::anim(FADE));
+            let time = match (&self.callout, is_hovered) {
+                (None, _) => FADE,
+                (Some(_), true) => callout::IN,
+                (Some(_), false) => callout::OUT,
+            };
+            let t = ctx.animate_bool_with_time(id.with(e.id), is_hovered, crate::theme::anim(time));
             if is_selected {
                 highlight(&painter, &mapping, e, accent, 1.0, true);
-            } else if t > 0.0 {
+            }
+            if let Some(callout) = &self.callout {
+                if t > 0.0 && !hidden {
+                    let others: Vec<_> = profile.elements.iter().filter(|o| o.id != e.id).collect();
+                    let under = (!is_selected).then_some(&painter);
+                    callout.paint(ui, under, &mapping, e, &others, t);
+                }
+            } else if !is_selected && t > 0.0 {
                 highlight(&painter, &mapping, e, accent, t, false);
             }
         }
 
         if let Some(e) = hovered {
             ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
-            if self.hover_labels {
-                label_chip(ui, &mapping, e, (self.does)(e), area);
+            if self.hover_labels && self.callout.is_none() {
+                label_chip(ui, &mapping, e, area);
             }
         }
 
@@ -952,7 +966,7 @@ pub(crate) fn inside(corners: &[Pos2], p: Pos2) -> bool {
 }
 
 /// A filled outline, concave or not, cut into triangles by ear clipping.
-fn fill_polygon(corners: &[Pos2], color: Color32) -> egui::Mesh {
+pub(super) fn fill_polygon(corners: &[Pos2], color: Color32) -> egui::Mesh {
     let mut mesh = egui::Mesh::default();
     for c in corners {
         mesh.colored_vertex(*c, color);
@@ -997,17 +1011,13 @@ fn fill_polygon(corners: &[Pos2], color: Color32) -> egui::Mesh {
 }
 
 /// Small name tag above the hovered element, drawn on top of everything.
-fn label_chip(ui: &egui::Ui, m: &Mapping, e: &Element, does: Option<String>, clip: Rect) {
+fn label_chip(ui: &egui::Ui, m: &Mapping, e: &Element, clip: Rect) {
     let painter = ui
         .ctx()
         .layer_painter(LayerId::new(Order::Tooltip, Id::unique("photo-label")))
         .with_clip_rect(clip.expand(40.0));
     let font = FontId::proportional(12.5);
-    let words = match does {
-        Some(does) => format!("{} · {}", e.label(), crate::ui_kit::shorten(&does, 40)),
-        None => e.label().to_owned(),
-    };
-    let galley = painter.layout_no_wrap(words, font, crate::theme::palette(ui).text);
+    let galley = painter.layout_no_wrap(e.label().to_owned(), font, crate::theme::palette(ui).text);
     let b = m.bounds(e);
     let size = galley.size() + Vec2::new(14.0, 6.0);
     let mut pos = Pos2::new(b.center().x - size.x / 2.0, b.min.y - size.y - 4.0);

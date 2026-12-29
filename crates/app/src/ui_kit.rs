@@ -334,29 +334,6 @@ pub fn shorten(text: &str, max: usize) -> String {
     format!("{}…", start.trim_end())
 }
 
-/// The mark of a button that does something else than out of the box.
-pub fn changed_dot(painter: &Painter, at: Pos2, r: f32, accent: Color32) {
-    painter.circle_filled(at, r + 1.0, Color32::WHITE);
-    painter.circle_filled(at, r, accent);
-}
-
-/// How many buttons of a mouse were changed, with the mark they have on
-/// the pictures: it tells what the mark means.
-pub fn changed_row(ui: &mut egui::Ui, changed: usize) {
-    let p = palette(ui);
-    ui.horizontal(|ui| {
-        let words = tr("Pulsanti modificati", "Changed buttons");
-        ui.label(RichText::new(words).color(p.text_secondary));
-        if changed > 0 {
-            let (rect, _) = ui.allocate_exact_size(Vec2::splat(10.0), Sense::hover());
-            changed_dot(ui.painter(), rect.center(), 4.0, p.accent);
-        }
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.label(RichText::new(changed.to_string()).color(p.text));
-        });
-    });
-}
-
 /// Middle of the x-height of a galley, from its top: the ink of its first
 /// lowercase letter without ascender or descender (a, c, e, m, n, o…).
 fn x_height_middle(galley: &egui::Galley) -> Option<f32> {

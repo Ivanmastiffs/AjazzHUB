@@ -9,6 +9,7 @@
 //!
 //! The photo of each device is described in its folder (`crate::devices`).
 
+pub mod callout;
 pub mod layout;
 pub mod photo_view;
 pub mod profile;

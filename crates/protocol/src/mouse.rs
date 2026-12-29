@@ -443,6 +443,12 @@ impl Button {
         })
     }
 
+    /// The left and the right button. The mouse lets them be remapped, the
+    /// app does not: nobody should be left without clicks.
+    pub fn is_click(self) -> bool {
+        matches!(self, Self::Left | Self::Right)
+    }
+
     /// "Press" playback is not allowed on the wheel.
     pub fn is_wheel(self) -> bool {
         matches!(self, Self::WheelUp | Self::WheelDown)
