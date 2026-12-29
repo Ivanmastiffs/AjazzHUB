@@ -19,25 +19,25 @@ and the open-source licences above do NOT apply to them. The screenshots in
 docs/screenshots show the same product images.
 
 AJAZZ
-The photographs in crates/hub-app/assets/official/ are AJAZZ's own product
+The photographs in crates/app/assets/ajazz/ are AJAZZ's own product
 photographs. "AJAZZ" and its product names belong to their owner.
 
 GOXLR MINI
-The photo crates/hub-app/assets/goxlr/goxlr-mini-photo.png is TC-Helicon's
+The photo crates/app/assets/tc-helicon/goxlr-mini/black.png is TC-Helicon's
 own, from the product page (www.tchelicon.com/en/products/0803-AAB), made
-smaller and without the reflection under it. goxlr-mini-white-photo.png, in
+smaller and without the reflection under it. white.png, in
 the same folder, is the product picture of the white model, with its white
 background removed. Neither is covered by the licences of this project.
-The drawing crates/hub-app/assets/goxlr/goxlr-mini.png comes from the
+The drawing crates/app/assets/tc-helicon/goxlr-mini/drawing.png comes from the
 interface of GoXLR Utility 1.2.4 (github.com/GoXLR-on-Linux), with the
 "UTILITY" lettering left out, the faders moved and another typeface. The
 app moves its faders, lights it in the colours of the board, and adds the
 word "MINI" taken from TC-Helicon's photo above.
-The crate crates/hub-goxlr is based on its goxlr-usb crate. Both are under
+The crate crates/goxlr is based on its goxlr-usb crate. Both are under
 the MIT License: goxlr-utility Copyright (c) 2022 - 2024 Craig McLure,
 Nathan Adams; goxlr-ui Copyright (c) 2022 Craig McLure. The licence text is
-in crates/hub-goxlr/LICENSE-GOXLR-UTILITY.
-The default profiles in crates/hub-app/assets/goxlr/profiles are those of
+in crates/goxlr/LICENSE-GOXLR-UTILITY.
+The default profiles in crates/app/assets/tc-helicon/goxlr-mini/profiles are those of
 the official GoXLR App, Copyright 2022 Music Tribe Brands CA Ltd., taken
 from the GoXLR Utility project under the licence in the same folder
 (LICENSE-MUSIC-TRIBE).
@@ -48,24 +48,24 @@ server.
 project is not affiliated with them or with the GoXLR Utility project.
 
 LOGITECH G435
-The photos crates/hub-app/assets/g435/g435-photo.png, g435-blue-photo.png and
-g435-white-photo.png are Logitech's own, from the product page
+The photos crates/app/assets/logitech/g435/black.png, blue.png and
+white.png are Logitech's own, from the product page
 (www.logitechg.com, G435): only cropped, the first also made smaller. They
 belong to their owner and are not covered by the licences of this project.
 The messages that read the battery through the receiver, and the curve from
-voltage to charge (crates/hub-device/src/g435.rs), come from
+voltage to charge (crates/device/src/g435.rs), come from
 logitech-g435-battery (github.com/deddroid/logitech-g435-battery), MIT
 License, Copyright (c) 2026 deddroid, after the research published by endes.
 "Logitech" and "LIGHTSPEED" are trademarks of their owner. This project is
 not affiliated with it.
 
 ELGATO STREAM DECK
-The photo crates/hub-app/assets/streamdeck/streamdeck-mini-photo.png is
+The photo crates/app/assets/elgato/stream-deck-mini/photo.png is
 a photo of the Mini found on the web, supplied without its background and
 with empty keys; its source is not known. It belongs to its owner and is not
 covered by the licences of this project. The other models have no photo: the
 app draws a plain plate with the places of their keys. The messages to the device
-(crates/hub-device/src/streamdeck.rs) follow the documentation Elgato
+(crates/device/src/streamdeck.rs) follow the documentation Elgato
 publishes (docs.elgato.com/streamdeck/hid), checked against
 python-elgato-streamdeck by Dean Camera
 (github.com/abcminiuser/python-elgato-streamdeck). The app contains no code,
@@ -79,6 +79,14 @@ when it is opened, the public catalogue of the OpenAction project
 its author; neither the catalogue nor its icons are copied in this project.
 "Elgato" and "Stream Deck" are trademarks of their owner. This project is
 not affiliated with it.
+
+LIBRATBAG
+The list of devices not supported yet (crates/device/src/catalog.rs: names,
+USB and Bluetooth ids, protocol names) comes from the data files of libratbag
+(github.com/libratbag/libratbag), MIT License, Copyright (c) 2015-2017 Red
+Hat, Inc., Copyright (c) 2015 David Herrmann. The licence text is in
+crates/device/LICENSE-LIBRATBAG. The makers and products named in it belong to
+their owners; this project is not affiliated with them.
 
 If you are a rights holder and want any of this material changed or
 removed, please open an issue in the repository.

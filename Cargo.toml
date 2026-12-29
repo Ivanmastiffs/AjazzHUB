@@ -1,15 +1,15 @@
 [workspace]
 resolver = "3"
 members = [
-    "crates/hub-config",
-    "crates/hub-core",
-    "crates/hub-goxlr",
-    "crates/hub-hid",
-    "crates/hub-i18n",
-    "crates/hub-protocol",
-    "crates/hub-imaging",
-    "crates/hub-device",
-    "crates/hub-app",
+    "crates/config",
+    "crates/common",
+    "crates/goxlr",
+    "crates/hid",
+    "crates/i18n",
+    "crates/protocol",
+    "crates/imaging",
+    "crates/device",
+    "crates/app",
 ]
 
 [workspace.package]
@@ -21,14 +21,14 @@ repository = "https://github.com/Ivanmastiffs/Cygnus"
 rust-version = "1.95"
 
 [workspace.dependencies]
-hub-config = { path = "crates/hub-config" }
-hub-core = { path = "crates/hub-core" }
-hub-device = { path = "crates/hub-device" }
-hub-goxlr = { path = "crates/hub-goxlr" }
-hub-hid = { path = "crates/hub-hid" }
-hub-i18n = { path = "crates/hub-i18n" }
-hub-imaging = { path = "crates/hub-imaging" }
-hub-protocol = { path = "crates/hub-protocol" }
+config = { path = "crates/config" }
+common = { path = "crates/common" }
+device = { path = "crates/device" }
+goxlr = { path = "crates/goxlr" }
+hid = { path = "crates/hid" }
+i18n = { path = "crates/i18n" }
+imaging = { path = "crates/imaging" }
+protocol = { path = "crates/protocol" }
 
 [workspace.lints.rust]
 unsafe_code = "allow"

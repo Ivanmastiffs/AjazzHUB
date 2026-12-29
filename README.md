@@ -10,8 +10,6 @@ Today it supports devices from **AJAZZ, TC-Helicon, Logitech and Elgato**. The l
 > Their names, product names and product photographs belong to their respective owners.
 > See [Trademarks and images](#trademarks-and-images).
 
-Cygnus was called **AJAZZ HUB** up to version 1.0.9. Those copies cannot update from inside the app any more: [download Cygnus](#download) and run it once. Your settings and profiles are kept.
-
 [Italiano](#italiano)
 
 <p align="center">
@@ -36,7 +34,7 @@ Cygnus was called **AJAZZ HUB** up to version 1.0.9. Those copies cannot update 
 
 It started with my AJAZZ keyboard and mouse. I liked them, but not their software: for me the official apps were hard to use, ugly and full of bugs. So I made my own app: fast, clean, every change applied immediately, and nothing in the way between you and your device.
 
-Then came a mixer, a headset and a Stream Deck, each with its own program. The same idea works for all of them, so the app outgrew its first name. Cygnus is now an attempt at one hub for every device on the desk, built in the open with the help of the people who own them.
+Then came a mixer, a headset and a Stream Deck, each with its own program. The same idea works for all of them. Cygnus is an attempt at one hub for every device on the desk, built in the open with the help of the people who own them.
 
 ---
 
@@ -80,7 +78,7 @@ Download **Cygnus-Setup** from the [Releases](../../releases) page and run it. T
 
 Windows SmartScreen may warn you because the installer is not code-signed: click *More info → Run anyway*.
 
-Cygnus then updates itself. If you have AJAZZ HUB, there is no need to uninstall it: the installer replaces it and keeps your settings.
+Cygnus then updates itself.
 
 ## Building from source
 
@@ -89,7 +87,7 @@ Requirements: Windows 10/11 and Rust **1.95** or newer.
 ```powershell
 git clone <repository-url>
 cd <repository-folder>
-cargo run --release -p hub-app --bin cygnus
+cargo run --release -p app --bin cygnus
 ```
 
 Checks:
@@ -110,21 +108,23 @@ powershell -ExecutionPolicy Bypass -File installer\build-installer.ps1
 
 | Crate | Purpose |
 |---|---|
-| `hub-hid` | HID device enumeration and I/O on Windows |
-| `hub-protocol` | Report encoders and decoders, one module per device family |
-| `hub-goxlr` | GoXLR Mini mixer, based on GoXLR Utility |
-| `hub-device` | Device registry (VID/PID/interface → model and connection) and links |
-| `hub-config` | User settings, macros and profiles, saved locally |
-| `hub-imaging` | Image processing for device displays |
-| `hub-i18n` | Italian/English texts |
-| `hub-core` | Shared types |
-| `hub-app` | The egui app (`cygnus`) and its installer (`cygnus-setup`) |
+| `hid` | HID device enumeration and I/O on Windows |
+| `protocol` | Report encoders and decoders, one module per device family |
+| `goxlr` | GoXLR Mini mixer, based on GoXLR Utility |
+| `device` | Device registry (VID/PID/interface → model and connection), catalogue of devices not supported yet, and links |
+| `config` | User settings, macros and profiles, saved locally |
+| `imaging` | Image processing for device displays |
+| `i18n` | Italian/English texts |
+| `common` | Shared types |
+| `app` | The egui app (`cygnus`) and its installer (`cygnus-setup`) |
 
 ## Privacy
 
 Cygnus has no telemetry and no account. Settings are stored on your PC.
 
-The only network requests are the update checks, which you can turn off in Settings → Updates:
+"Request support" opens a page on GitHub in your browser, already filled in with the model and its USB data, without serial numbers: nothing is sent until you submit it there.
+
+The only network requests Cygnus makes by itself are the update checks, which you can turn off in Settings → Updates:
 
 - GitHub (`api.github.com`) is asked for the latest release of this repository, and the setup is downloaded from GitHub when you press Update;
 - for the AJ179 PRO, its manufacturer's server (`api2.rongyuan.tech`, the one the official app uses) is asked for the latest firmware. The request contains only the model number;
@@ -158,13 +158,11 @@ Ogni produttore vuole il proprio programma sempre aperto. **Cygnus** vuole esser
 
 Oggi supporta periferiche **AJAZZ, TC-Helicon, Logitech ed Elgato**, e l'elenco cresce a ogni versione.
 
-Fino alla versione 1.0.9 Cygnus si chiamava **AJAZZ HUB**. Quelle copie non si aggiornano più dall'app: [scarica Cygnus](#come-si-installa) e aprilo una volta. Impostazioni e profili restano.
-
 ### Perché l'ho fatta
 
 Tutto è partito dalla mia tastiera e dal mio mouse AJAZZ. Mi piacevano, ma il loro software no: per me le app ufficiali erano scomode, brutte e piene di bug. Così ho fatto la mia: veloce, pulita, con ogni modifica applicata subito.
 
-Poi sono arrivati un mixer, delle cuffie e uno Stream Deck, ognuno con il suo programma. La stessa idea vale per tutti, e il primo nome è diventato stretto. Cygnus prova a essere un solo hub per tutto quello che hai sulla scrivania, costruito insieme a chi quelle periferiche le possiede.
+Poi sono arrivati un mixer, delle cuffie e uno Stream Deck, ognuno con il suo programma. La stessa idea vale per tutti. Cygnus prova a essere un solo hub per tutto quello che hai sulla scrivania, costruito insieme a chi quelle periferiche le possiede.
 
 ### Periferiche supportate
 

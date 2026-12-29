@@ -74,6 +74,33 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 
 [[package]]
+name = "app"
+version = "1.1.0"
+dependencies = [
+ "anyhow",
+ "common",
+ "config",
+ "device",
+ "eframe",
+ "goxlr",
+ "i18n",
+ "image",
+ "imaging",
+ "miniz_oxide 0.8.9",
+ "protocol",
+ "rfd",
+ "serde",
+ "serde_json",
+ "single-instance",
+ "tauri-winrt-notification",
+ "tracing",
+ "tray-icon",
+ "windows",
+ "windows-sys 0.101.0",
+ "winresource",
+]
+
+[[package]]
 name = "arrayvec"
 version = "0.7.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -291,12 +318,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "common"
+version = "1.1.0"
+dependencies = [
+ "directories",
+ "thiserror 2.0.21",
+ "tracing",
+ "tracing-appender",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "concurrent-queue"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4ca0197aee26d1ae37445ee532fefce43251d24cc7c166799f4d46817f1d3973"
 dependencies = [
  "crossbeam-utils",
+]
+
+[[package]]
+name = "config"
+version = "1.1.0"
+dependencies = [
+ "protocol",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -376,6 +425,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9e9de72ce2ad1f90dc62fa25f0f430ef85eb4b0d8fa0be4f30373bc40a21d28e"
 dependencies = [
  "powerfmt",
+]
+
+[[package]]
+name = "device"
+version = "1.1.0"
+dependencies = [
+ "hid",
+ "i18n",
+ "protocol",
+ "thiserror 2.0.21",
+ "tracing",
 ]
 
 [[package]]
@@ -1059,6 +1119,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "goxlr"
+version = "1.1.0"
+dependencies = [
+ "thiserror 2.0.21",
+ "tracing",
+ "windows-sys 0.101.0",
+]
+
+[[package]]
 name = "gtk"
 version = "0.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1153,67 +1222,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e17592d60ebacc7d5e169f4663c5f84f9161cc90328abcfe8456f41e4dfcb284"
 
 [[package]]
-name = "hub-app"
-version = "1.1.0"
-dependencies = [
- "anyhow",
- "eframe",
- "hub-config",
- "hub-core",
- "hub-device",
- "hub-goxlr",
- "hub-i18n",
- "hub-imaging",
- "hub-protocol",
- "image",
- "miniz_oxide 0.8.9",
- "rfd",
- "serde",
- "serde_json",
- "single-instance",
- "tauri-winrt-notification",
- "tracing",
- "tray-icon",
- "windows",
- "windows-sys 0.101.0",
- "winresource",
-]
-
-[[package]]
-name = "hub-config"
-version = "1.1.0"
-dependencies = [
- "hub-protocol",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "hub-core"
-version = "1.1.0"
-dependencies = [
- "directories",
- "thiserror 2.0.21",
- "tracing",
- "tracing-appender",
- "tracing-subscriber",
-]
-
-[[package]]
-name = "hub-device"
-version = "1.1.0"
-dependencies = [
- "hub-hid",
- "hub-i18n",
- "hub-protocol",
- "thiserror 2.0.21",
- "tracing",
-]
-
-[[package]]
-name = "hub-goxlr"
+name = "hid"
 version = "1.1.0"
 dependencies = [
  "thiserror 2.0.21",
@@ -1222,35 +1231,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "hub-hid"
+name = "i18n"
 version = "1.1.0"
-dependencies = [
- "thiserror 2.0.21",
- "tracing",
- "windows-sys 0.101.0",
-]
-
-[[package]]
-name = "hub-i18n"
-version = "1.1.0"
-
-[[package]]
-name = "hub-imaging"
-version = "1.1.0"
-dependencies = [
- "hub-protocol",
- "image",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "hub-protocol"
-version = "1.1.0"
-dependencies = [
- "hub-i18n",
- "serde",
- "thiserror 2.0.21",
-]
 
 [[package]]
 name = "image"
@@ -1267,6 +1249,15 @@ dependencies = [
  "png",
  "zune-core",
  "zune-jpeg",
+]
+
+[[package]]
+name = "imaging"
+version = "1.1.0"
+dependencies = [
+ "image",
+ "protocol",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -2145,6 +2136,15 @@ name = "profiling"
 version = "1.0.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3d595e54a326bc53c1c197b32d295e14b169e3cfeaa8dc82b529f947fba6bcf5"
+
+[[package]]
+name = "protocol"
+version = "1.1.0"
+dependencies = [
+ "i18n",
+ "serde",
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "pxfm"

@@ -7,7 +7,7 @@
 #
 # Layout of the setup file (read by src/setup/install.rs): the setup
 # program, the app as raw deflate, the app's size and the compressed size
-# (u64 little endian each), then the 8 bytes "AJZHUBPK".
+# (u64 little endian each), then the 8 bytes "CYGNUSPK".
 #
 # The programs are built with the C runtime linked statically, so the
 # target PC needs no Visual C++ Redistributable. A separate target folder
@@ -23,7 +23,7 @@ $setup = Join-Path $out "Cygnus-Setup-$version.exe"
 
 Write-Host "Build Cygnus $version..."
 $env:RUSTFLAGS = '-C target-feature=+crt-static'
-cargo build -p hub-app --release --bins --target-dir $out
+cargo build -p app --release --bins --target-dir $out
 if ($LASTEXITCODE -ne 0) { throw 'cargo build non riuscito' }
 Remove-Item Env:RUSTFLAGS
 
@@ -43,7 +43,7 @@ try {
     $file.Write($data, 0, $data.Length)
     $file.Write([BitConverter]::GetBytes([UInt64]$app.Length), 0, 8)
     $file.Write([BitConverter]::GetBytes([UInt64]$data.Length), 0, 8)
-    $magic = [Text.Encoding]::ASCII.GetBytes('AJZHUBPK')
+    $magic = [Text.Encoding]::ASCII.GetBytes('CYGNUSPK')
     $file.Write($magic, 0, 8)
 }
 finally {

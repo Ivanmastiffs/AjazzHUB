@@ -1,0 +1,18 @@
+[package]
+name = "device"
+description = "Cygnus devices: detection, registry, telemetry and guarded hardware writes"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+i18n = { workspace = true }
+hid = { workspace = true }
+protocol = { workspace = true }
+thiserror = "2.0.21"
+tracing = "0.1.44"
