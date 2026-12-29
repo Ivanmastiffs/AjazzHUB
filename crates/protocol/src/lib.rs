@@ -10,6 +10,7 @@
 //! - [`layout`]: ANSI key table (firmware LED index, HID usage, position).
 //! - [`dongle`]: 2.4 GHz frame draft (never sendable: protocol unverified).
 //! - [`mouse`]: the AJ179 PRO mouse (RongYuan PAN1080), captured on hardware.
+//! - [`hidpp`]: Logitech HID++ 2.0, reading only.
 //! - [`ak33`]: the AK33 RGB keyboard, from the code of the original app.
 //!
 //! Sources: docs/PROTOCOL_REPORT.md. Byte layouts come from third-party
@@ -20,6 +21,7 @@ pub mod ak33;
 pub mod catalog;
 pub mod dongle;
 pub mod frame;
+pub mod hidpp;
 pub mod layout;
 pub mod mouse;
 pub mod ops;
