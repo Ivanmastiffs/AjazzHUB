@@ -867,6 +867,7 @@ pub fn dropdown<T: PartialEq + Copy>(
         .find(|(option, _)| *option == *value)
         .map_or("", |(_, label)| *label);
     egui::ComboBox::from_id_salt(id)
+        .height(420.0)
         .selected_text(current)
         .show_ui(ui, |ui| {
             for (option, label) in options {

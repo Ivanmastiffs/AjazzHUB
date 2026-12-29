@@ -17,6 +17,7 @@ use crate::configurator::profile::{DeviceProfile, PhotoAsset};
 use crate::configurator::profile_for;
 use crate::devices::connection_present;
 use crate::devices::logitech::g435::Headset;
+use crate::devices::logitech::mx_vertical::MxVertical;
 use crate::devices::tc_helicon::goxlr_mini::Goxlr;
 use crate::theme::{self, palette};
 use crate::tilt::{Body, Tilt};
@@ -114,7 +115,7 @@ enum Family {
 fn family(model: Model) -> Family {
     match model {
         Model::Ak820Pro | Model::Ak33Rgb => Family::Keyboard,
-        Model::Aj179Pro => Family::Mouse,
+        Model::Aj179Pro | Model::MxVertical => Family::Mouse,
         Model::GoxlrMini | Model::G435 | Model::StreamDeck => Family::Other,
     }
 }
@@ -332,6 +333,20 @@ fn headset_entry(headset: &Headset) -> Option<Entry> {
     })
 }
 
+/// The MX Vertical, looked for by its own module also behind its receiver.
+fn vertical_entry(mouse: &MxVertical) -> Option<Entry> {
+    let link = mouse.connection()?;
+    Some(Entry {
+        title: Model::MxVertical.name().to_owned(),
+        connection: link.to_string(),
+        link,
+        battery: mouse.battery(),
+        model: Some(Model::MxVertical),
+        profile: None,
+        coming: false,
+    })
+}
+
 /// Names of the devices announced as coming; none now.
 const COMING: &[&str] = &[];
 
@@ -379,7 +394,17 @@ impl Launcher {
         let Some(entries) = snapshot.map(entries) else {
             return;
         };
+        match family(model) {
+            Family::Keyboard => self.keyboards = Side::showing(model),
+            Family::Mouse => self.mice = Side::showing(model),
+            Family::Other => {}
+        }
         let Some(place) = entries.iter().position(|e| e.model == Some(model)) else {
+            // A mouse its own module looks for is with the keyboards, first.
+            if family(model) == Family::Mouse {
+                self.focus = 0;
+                self.glide = None;
+            }
             return;
         };
         let stop = stops(&entries).iter().position(|s| match s {
@@ -389,11 +414,6 @@ impl Launcher {
         if let Some(stop) = stop {
             self.focus = stop;
             self.glide = None;
-        }
-        match family(model) {
-            Family::Keyboard => self.keyboards = Side::showing(model),
-            Family::Mouse => self.mice = Side::showing(model),
-            Family::Other => {}
         }
     }
 
@@ -436,6 +456,7 @@ impl Launcher {
         at(&g)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn ui(
         &mut self,
         ui: &mut egui::Ui,
@@ -443,6 +464,7 @@ impl Launcher {
         // A GoXLR Mini may be there too (it is not in the snapshot).
         goxlr: &Goxlr,
         headset: &Headset,
+        vertical: &MxVertical,
         // The keys of a Stream Deck, if one is there.
         streamdeck: Option<&crate::devices::elgato::stream_deck::Shown>,
         screen: photo_view::Screen,
@@ -483,13 +505,14 @@ impl Launcher {
             );
             return action;
         };
-        if let Some(ids) = request_button(ui, gear, snapshot) {
+        if let Some(ids) = request_button(ui, gear, snapshot, &vertical.others()) {
             action = Some(Action::Request(ids.0, ids.1));
         }
         let mut entries = entries(snapshot);
         if goxlr.present() {
             entries.push(goxlr_entry());
         }
+        entries.extend(vertical_entry(vertical));
         entries.extend(headset_entry(headset));
         if streamdeck.is_some() {
             entries.push(streamdeck_entry());
@@ -638,6 +661,7 @@ impl Launcher {
                     screen,
                     goxlr,
                     headset,
+                    vertical,
                     streamdeck,
                     in_focus && entry.model.is_some() && self.hidden == entry.model,
                     self.rise.unwrap_or(1.0),
@@ -854,6 +878,7 @@ fn device(
     screen: photo_view::Screen,
     goxlr: &Goxlr,
     headset: &Headset,
+    vertical: &MxVertical,
     streamdeck: Option<&crate::devices::elgato::stream_deck::Shown>,
     hide_photo: bool,
     rise: f32,
@@ -906,7 +931,10 @@ fn device(
     // gets a name as large as the others.
     // The longest would be cut: the headset's in a narrow window, the Stream
     // Deck's in any.
-    let long = matches!(entry.model, Some(Model::G435 | Model::StreamDeck));
+    let long = matches!(
+        entry.model,
+        Some(Model::G435 | Model::StreamDeck | Model::MxVertical)
+    );
     let widest = if spot.fit_name || long {
         // A capital is about 0.66 of its size wide.
         cell.width() * 0.94 / (0.66 * entry.backdrop_name().chars().count().max(1) as f32)
@@ -967,7 +995,8 @@ fn device(
     photo.add(
         Shadow {
             offset: [0, 14],
-            blur: (34.0 * scale) as u8,
+            // Blurred more than it is tall, it shows dark lines.
+            blur: (34.0 * scale).min(floor.height() * 0.9) as u8,
             spread: 0,
             color: Color32::from_black_alpha((shadow_alpha * alpha) as u8),
         }
@@ -1057,6 +1086,13 @@ fn device(
                 p.success
             };
             (headset.status().to_owned(), dot)
+        } else if entry.model == Some(Model::MxVertical) {
+            let dot = if vertical.is_asleep() {
+                p.text_muted
+            } else {
+                p.success
+            };
+            (vertical.status().to_owned(), dot)
         } else if openable {
             (tr("Connessa", "Connected").to_owned(), p.success)
         } else {
@@ -1073,7 +1109,8 @@ fn device(
         let font = egui::FontId::proportional(13.0);
         let galley = painter.layout_no_wrap(status, font.clone(), text_color);
         let charging = entry.link == Connection::UsbCable
-            || (entry.model == Some(Model::G435) && headset.charging());
+            || (entry.model == Some(Model::G435) && headset.charging())
+            || (entry.model == Some(Model::MxVertical) && vertical.charging());
         let battery = crate::battery::State::new(charging, entry.battery)
             // The mixer and a keyboard that only has a cable have no battery.
             .filter(|_| {
@@ -1087,10 +1124,12 @@ fn device(
                     crate::battery::State::Critical(_) => p.error.gamma_multiply(text_alpha),
                     _ => text_color,
                 };
-                let label = (entry.model == Some(Model::G435))
-                    .then(|| headset.battery_label())
-                    .flatten()
-                    .unwrap_or_else(|| s.label());
+                let own = match entry.model {
+                    Some(Model::G435) => headset.battery_label(),
+                    Some(Model::MxVertical) => vertical.battery_label(),
+                    _ => None,
+                };
+                let label = own.unwrap_or_else(|| s.label());
                 (s, painter.layout_no_wrap(label, font, color))
             });
         // Dot · status · battery icon · percentage, centred as one line.
@@ -1263,8 +1302,15 @@ fn icon_button(
 /// "Richiedi supporto" beside the settings, only while a device that is not
 /// supported is connected; under it the devices to choose from. Gives the ids
 /// of the one chosen.
-fn request_button(ui: &mut egui::Ui, gear: Rect, snapshot: &Snapshot) -> Option<(u16, u16)> {
-    let wanted = snapshot.unsupported();
+fn request_button(
+    ui: &mut egui::Ui,
+    gear: Rect,
+    snapshot: &Snapshot,
+    // Those Windows does not show: behind a receiver.
+    others: &[device::PhysicalDevice],
+) -> Option<(u16, u16)> {
+    let mut wanted = snapshot.unsupported();
+    wanted.extend(others.iter().map(device::ask_for));
     if wanted.is_empty() {
         return None;
     }
@@ -1594,7 +1640,7 @@ mod tests {
                 events,
                 ..Default::default()
             };
-            let mut out = ctx.run_ui(input, |ui| chosen = request_button(ui, gear, snapshot));
+            let mut out = ctx.run_ui(input, |ui| chosen = request_button(ui, gear, snapshot, &[]));
             out.textures_delta.clear();
             (chosen, out.shapes)
         };

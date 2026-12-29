@@ -16,7 +16,7 @@ pub mod profile;
 use crate::devices::ajazz::ak820_pro::display::DisplayPage;
 use crate::devices::ajazz::{aj179_pro, ak33_rgb, ak820_pro};
 use crate::devices::elgato::stream_deck;
-use crate::devices::logitech::g435;
+use crate::devices::logitech::{g435, mx_vertical};
 use crate::devices::tc_helicon::goxlr_mini;
 use crate::keymaps::{self, KeymapEditor};
 use crate::lighting;
@@ -68,6 +68,7 @@ pub fn photo_of(model: Model) -> &'static PhotoAsset {
         Model::GoxlrMini => &goxlr_mini::PHOTO,
         Model::G435 => &g435::PHOTO,
         Model::StreamDeck => stream_deck::photo(),
+        Model::MxVertical => &mx_vertical::PHOTO,
     }
 }
 
@@ -78,6 +79,7 @@ pub fn cutout_of(ctx: &egui::Context, model: Model) -> Option<photo_view::Cutout
         Model::GoxlrMini => goxlr_mini::picture(ctx),
         Model::G435 => g435::picture(ctx),
         Model::StreamDeck => stream_deck::picture(ctx),
+        Model::MxVertical => mx_vertical::picture(ctx),
         _ => photo_view::cutout_texture(ctx, photo_of(model)),
     }
 }

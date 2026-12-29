@@ -27,10 +27,10 @@ mod engine;
 mod host;
 mod inspector;
 mod links;
-mod model;
+pub(in crate::devices) mod model;
 mod package;
 mod page;
-mod pc;
+pub(in crate::devices) mod pc;
 mod plan;
 mod prefs;
 mod shelf;
@@ -48,7 +48,9 @@ use eframe::egui::{self, Color32, Painter, Rect, TextureHandle, pos2};
 use engine::{Engine, Link};
 
 pub use engine::{Ask, Others};
+pub(in crate::devices) use inspector::{app_choice, shortcut_field};
 pub use links::leave;
+pub(in crate::devices) use page::Recording;
 pub use pc::website;
 
 /// The picture of the model there is (see NOTICE for the photo of the Mini).

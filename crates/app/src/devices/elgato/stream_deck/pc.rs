@@ -150,10 +150,14 @@ pub fn media(key_: Media) {
     key(vk, false);
 }
 
+/// Whether a key, or a button of a mouse, is down now.
+pub fn is_down(vk: u16) -> bool {
+    // SAFETY: plain number.
+    unsafe { GetAsyncKeyState(i32::from(vk)) < 0 }
+}
+
 /// The keys held now: modifiers, and another one if there is.
 pub fn held() -> Shortcut {
-    // SAFETY: plain number.
-    let is_down = |vk: u16| unsafe { GetAsyncKeyState(i32::from(vk)) } < 0;
     let mut out = Shortcut::default();
     for (bit, vk, _) in MODIFIERS {
         if is_down(vk) {

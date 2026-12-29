@@ -41,8 +41,17 @@ use common::{APP_ID, APP_NAME, AppPaths, VERSION};
 use config::ConfigStore;
 use single_instance::SingleInstance;
 
+/// Where everything is kept. Development builds accept `CYGNUS_HOME`, a
+/// folder to use instead: UI checks leave the user's settings alone.
+fn paths() -> Option<AppPaths> {
+    match std::env::var_os("CYGNUS_HOME") {
+        Some(home) if cfg!(debug_assertions) => Some(AppPaths::under(home)),
+        _ => AppPaths::standard(),
+    }
+}
+
 fn main() -> Result<()> {
-    let paths = AppPaths::standard().context("cannot resolve the user profile folders")?;
+    let paths = paths().context("cannot resolve the user profile folders")?;
     let store = ConfigStore::new(paths.config_file());
     let loaded = store.load_or_default();
 

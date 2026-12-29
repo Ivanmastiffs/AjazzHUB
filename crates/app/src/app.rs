@@ -8,6 +8,7 @@ use crate::devices::ajazz::ak33_rgb::{self, Ak33};
 use crate::devices::ajazz::ak820_pro::display::DisplayPage;
 use crate::devices::elgato::stream_deck::{self, StreamDeck};
 use crate::devices::logitech::g435::Headset;
+use crate::devices::logitech::mx_vertical::{self, MxVertical};
 use crate::devices::tc_helicon::goxlr_mini::{self, Goxlr};
 use crate::devices::{self, DevicesState};
 use crate::launcher::{self, Launcher};
@@ -192,6 +193,14 @@ impl Page {
         Page::DeviceSettings,
     ];
 
+    /// The pages of the MX Vertical.
+    const VERTICAL: [Page; 4] = [
+        Page::Configurator,
+        Page::Pointer,
+        Page::Profiles,
+        Page::DeviceSettings,
+    ];
+
     /// The pages of `model`.
     fn of(model: Model) -> &'static [Page] {
         match model {
@@ -202,6 +211,7 @@ impl Page {
             // Volumes and battery, on one page.
             Model::G435 => &[Page::Configurator],
             Model::StreamDeck => &Self::STREAMDECK,
+            Model::MxVertical => &Self::VERTICAL,
         }
     }
 
@@ -216,6 +226,16 @@ impl Page {
             Page::Macros => aj179_pro::Page::Macros,
             Page::Profiles => aj179_pro::Page::Profiles,
             Page::DeviceSettings => aj179_pro::Page::Settings,
+            _ => return None,
+        })
+    }
+
+    fn vertical_page(self) -> Option<mx_vertical::Page> {
+        Some(match self {
+            Page::Configurator => mx_vertical::Page::Configurator,
+            Page::Pointer => mx_vertical::Page::Pointer,
+            Page::Profiles => mx_vertical::Page::Profiles,
+            Page::DeviceSettings => mx_vertical::Page::Settings,
             _ => return None,
         })
     }
@@ -254,7 +274,9 @@ impl Page {
     fn icon(self, model: Model) -> Icon {
         match self {
             Page::Launcher => Icon::Devices,
-            Page::Configurator if model == Model::Aj179Pro => Icon::Mouse,
+            Page::Configurator if matches!(model, Model::Aj179Pro | Model::MxVertical) => {
+                Icon::Mouse
+            }
             Page::Configurator if matches!(model, Model::GoxlrMini | Model::G435) => Icon::Sliders,
             Page::Configurator if model == Model::StreamDeck => Icon::Grid,
             Page::Configurator => Icon::Keyboard,
@@ -332,6 +354,7 @@ struct CygnusApp {
     ak33: Ak33,
     goxlr: Goxlr,
     headset: Headset,
+    vertical: MxVertical,
     streamdeck: StreamDeck,
     /// The device the pages are about (opened from the home screen).
     focused: Model,
@@ -513,7 +536,8 @@ impl CygnusApp {
             mouse: Mouse::new(ctx, Some(config::MouseStore::new(paths.mouse_file()))),
             ak33: Ak33::new(ctx),
             goxlr: Goxlr::new(ctx, paths.goxlr_file(), paths.goxlr_profiles_file()),
-            headset: Headset::new(ctx, notices),
+            headset: Headset::new(ctx, notices.clone()),
+            vertical: MxVertical::new(ctx, paths.mx_vertical_file(), notices),
             streamdeck: StreamDeck::new(ctx, &paths),
             focused: Model::Ak820Pro,
             launcher: Launcher::default(),
@@ -629,6 +653,7 @@ impl CygnusApp {
             Model::GoxlrMini => self.goxlr.present(),
             Model::G435 => self.headset.present(),
             Model::StreamDeck => self.streamdeck.present(),
+            Model::MxVertical => self.vertical.present(),
             model => launcher::model_present(self.devices.snapshot(), model),
         }
     }
@@ -647,6 +672,11 @@ impl CygnusApp {
             && let Some(link) = self.headset.connection()
         {
             return Some(format!("{} · {link}", Model::G435.name()));
+        }
+        if self.focused == Model::MxVertical
+            && let Some(link) = self.vertical.connection()
+        {
+            return Some(format!("{} · {link}", Model::MxVertical.name()));
         }
         self.devices.connected_summary()
     }
@@ -1314,6 +1344,10 @@ impl eframe::App for CygnusApp {
             tracing::warn!(error = %e, "headset");
             self.status = Some(Status::Error(e));
         }
+        if let Some(e) = self.vertical.poll(ctx) {
+            tracing::warn!(error = %e, "mx vertical");
+            self.status = Some(Status::Error(e));
+        }
         // Its keys act on the other devices too.
         for ask in self.streamdeck.asks() {
             match ask {
@@ -1543,7 +1577,7 @@ impl eframe::App for CygnusApp {
             Model::Aj179Pro => self.mouse.blocked(self.devices.snapshot()),
             Model::Ak33Rgb => self.ak33.blocked(self.devices.snapshot()),
             // Their pages close when they leave.
-            Model::GoxlrMini | Model::G435 | Model::StreamDeck => None,
+            Model::GoxlrMini | Model::G435 | Model::StreamDeck | Model::MxVertical => None,
             Model::Ak820Pro => {
                 devices::unavailable(self.devices.snapshot(), devices::Needs::Channel)
                     .map(str::to_owned)
@@ -1653,16 +1687,19 @@ impl CygnusApp {
     /// connected.
     fn companion_arrow(&mut self, ui: &mut egui::Ui) {
         let others: &[Model] = match self.focused {
-            Model::Aj179Pro => &[Model::Ak820Pro, Model::Ak33Rgb],
-            Model::Ak820Pro | Model::Ak33Rgb => &[Model::Aj179Pro],
+            Model::Aj179Pro | Model::MxVertical => &[Model::Ak820Pro, Model::Ak33Rgb],
+            Model::Ak820Pro | Model::Ak33Rgb => &[Model::Aj179Pro, Model::MxVertical],
             Model::GoxlrMini | Model::G435 | Model::StreamDeck => return,
         };
         let snapshot = self.devices.snapshot();
-        let present = |model: &&Model| launcher::model_present(snapshot, **model);
+        let present = |model: &&Model| match model {
+            Model::MxVertical => self.vertical.present(),
+            model => launcher::model_present(snapshot, **model),
+        };
         let Some(&other) = others.iter().find(present) else {
             return;
         };
-        let name = if other == Model::Aj179Pro {
+        let name = if matches!(other, Model::Aj179Pro | Model::MxVertical) {
             "Mouse"
         } else {
             tr("Tastiera", "Keyboard")
@@ -1753,6 +1790,15 @@ impl CygnusApp {
             }
             return;
         }
+        if self.focused == Model::MxVertical
+            && let Some(page) = self.page.vertical_page()
+        {
+            if page == mx_vertical::Page::Configurator {
+                ui.multiply_opacity(fade);
+            }
+            self.vertical.page_ui(ui, page);
+            return;
+        }
         if self.focused == Model::GoxlrMini
             && let Some(page) = self.page.goxlr_page()
         {
@@ -1785,6 +1831,7 @@ impl CygnusApp {
                     self.devices.snapshot(),
                     &self.goxlr,
                     &self.headset,
+                    &self.vertical,
                     deck.as_ref(),
                     screen,
                 ) {
@@ -1802,13 +1849,15 @@ impl CygnusApp {
                     }
                     Some(launcher::Action::Settings) => self.page = Page::Settings,
                     Some(launcher::Action::Request(vendor, product)) => {
+                        let others = self.vertical.others();
                         let address = self.devices.snapshot().and_then(|s| {
                             s.unsupported()
-                                .iter()
+                                .into_iter()
+                                .chain(others.iter().map(device::ask_for))
                                 .find(|u| {
                                     (u.device.vendor_id, u.device.product_id) == (vendor, product)
                                 })
-                                .map(crate::requests::address)
+                                .map(|u| crate::requests::address(&u))
                         });
                         if let Some(address) = address
                             && let Err(e) = stream_deck::website(&address, true)

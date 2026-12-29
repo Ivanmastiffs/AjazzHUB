@@ -37,6 +37,9 @@ pub enum Model {
     /// Elgato's keys with a screen each, in all their models, looked after
     /// by `app`'s `stream_deck` module: no rule here recognises it.
     StreamDeck,
+    /// Logitech mouse, looked for also behind its receiver by `app`'s
+    /// `mx_vertical` module: no rule here recognises it.
+    MxVertical,
 }
 
 impl Model {
@@ -48,6 +51,7 @@ impl Model {
             Model::GoxlrMini => "GoXLR Mini",
             Model::G435 => "Logitech G435",
             Model::StreamDeck => "Elgato Stream Deck",
+            Model::MxVertical => "Logitech MX Vertical",
         }
     }
 }
@@ -385,6 +389,9 @@ pub fn recognize(dev: &PhysicalDevice) -> Option<Recognition> {
 /// Makers whose devices are looked after outside this registry (see
 /// [`Model`]): Elgato and TC-Helicon.
 const VIDS_ELSEWHERE: [u16; 2] = [0x0FD9, 0x1220];
+/// Devices looked after there one by one: the MX Vertical on the cable and
+/// over Bluetooth, and Logitech's receiver, asked for what is behind it.
+const ELSEWHERE: [(u16, u16); 3] = [(0x046D, 0xC08A), (0x046D, 0xB020), (0x046D, 0xC52B)];
 
 /// A connected device that Cygnus does not support yet, for the user to ask for.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -423,13 +430,24 @@ impl Unsupported<'_> {
 /// Bluetooth, and in the catalogue or at least a keyboard or a mouse. What is
 /// built into the PC is left out, as are the makers looked after elsewhere.
 pub fn unsupported(dev: &PhysicalDevice) -> Option<Unsupported<'_>> {
-    if dev.bus == Bus::Other || VIDS_ELSEWHERE.contains(&dev.vendor_id) || recognize(dev).is_some()
+    if dev.bus == Bus::Other
+        || VIDS_ELSEWHERE.contains(&dev.vendor_id)
+        || ELSEWHERE.contains(&(dev.vendor_id, dev.product_id))
+        || recognize(dev).is_some()
     {
         return None;
     }
     let known = catalog::find(dev.vendor_id, dev.product_id, dev.bus);
     let input = dev.has_collection(0x0001, 0x0002) || dev.has_collection(0x0001, 0x0006);
     (known.is_some() || input).then_some(Unsupported { device: dev, known })
+}
+
+/// The same for a device met behind a receiver ([`crate::hidpp::Paired`]).
+pub fn ask_for(dev: &PhysicalDevice) -> Unsupported<'_> {
+    Unsupported {
+        device: dev,
+        known: catalog::find(dev.vendor_id, dev.product_id, dev.bus),
+    }
 }
 
 /// Recognises a paired Bluetooth device that is currently absent (no HID

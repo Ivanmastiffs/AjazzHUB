@@ -53,6 +53,11 @@ impl AppPaths {
         self.config_dir.join("mouse.json")
     }
 
+    /// What the buttons of the MX Vertical do.
+    pub fn mx_vertical_file(&self) -> PathBuf {
+        self.config_dir.join("mx-vertical.json")
+    }
+
     /// Settings of the GoXLR Mini; there once it is used from the app.
     pub fn goxlr_file(&self) -> PathBuf {
         self.config_dir.join("goxlr.json")

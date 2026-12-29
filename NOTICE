@@ -11,7 +11,7 @@ any other maker of the devices it works with, nor by their parent companies.
 
 THIRD-PARTY TRADEMARKS AND IMAGES
 The names of the makers, the product names (for example "AK820 Pro",
-"GoXLR Mini", "G435" and "Stream Deck") and the product photographs and
+"GoXLR Mini", "G435", "MX Vertical" and "Stream Deck") and the product photographs and
 images included in this repository and shown in the software are the
 property of their respective owners. They are used only to identify the
 devices the software works with. This project claims no ownership of them,
@@ -59,6 +59,18 @@ License, Copyright (c) 2026 deddroid, after the research published by endes.
 "Logitech" and "LIGHTSPEED" are trademarks of their owner. This project is
 not affiliated with it.
 
+LOGITECH MX VERTICAL
+The pictures crates/app/assets/logitech/mx-vertical/front.png and side.png are
+Logitech's own, from its program Logi Options+, only converted to PNG. They
+belong to their owner and are not covered by the licences of this project.
+The messages to the mouse (crates/protocol/src/hidpp.rs and
+crates/device/src/hidpp.rs) follow the HID++ 2.0 documents Logitech published,
+checked against libratbag (see LIBRATBAG below) and the facts found by Solaar
+(github.com/pwr-Solaar/Solaar). The app contains no code of Solaar or of
+Logitech's program.
+"Logitech", "MX Vertical", "Logi Options+" and "Unifying" are trademarks of
+their owner. This project is not affiliated with it.
+
 ELGATO STREAM DECK
 The photo crates/app/assets/elgato/stream-deck-mini/photo.png is
 a photo of the Mini found on the web, supplied without its background and
@@ -87,6 +99,11 @@ USB and Bluetooth ids, protocol names) comes from the data files of libratbag
 Hat, Inc., Copyright (c) 2015 David Herrmann. The licence text is in
 crates/device/LICENSE-LIBRATBAG. The makers and products named in it belong to
 their owners; this project is not affiliated with them.
+
+NATURAL EARTH
+The dots of the globe in the setup (crates/app/assets/setup/land.bin) were
+made from the 1:110m maps of Natural Earth (www.naturalearthdata.com), which
+are in the public domain.
 
 If you are a rights holder and want any of this material changed or
 removed, please open an issue in the repository.

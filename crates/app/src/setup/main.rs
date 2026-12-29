@@ -13,6 +13,7 @@
 #[path = "../brand.rs"]
 mod brand;
 mod install;
+mod language;
 #[path = "../devices/elgato/stream_deck/takeover.rs"]
 mod takeover;
 #[path = "../theme.rs"]
@@ -47,12 +48,13 @@ fn main() -> eframe::Result {
     if uninstall && install::relaunch_from_temp() {
         return Ok(());
     }
-    // The uninstaller speaks the language the app was set to; the setup
-    // starts in English and asks.
+    // The uninstaller speaks the language the app was set to; the setup asks,
+    // in the one of Windows.
+    let picker = language::Picker::new();
     let language = if uninstall {
         app_language()
     } else {
-        Language::English
+        picker.language()
     };
     i18n::set_english(language == Language::English);
     // The setup follows Windows' light or dark; the uninstaller, the theme
@@ -98,7 +100,7 @@ fn main() -> eframe::Result {
                 Theme::Light => egui::ThemePreference::Light,
                 Theme::Dark | Theme::Oled => egui::ThemePreference::Dark,
             });
-            Ok(Box::new(Setup::new(uninstall, image, language)))
+            Ok(Box::new(Setup::new(uninstall, image, picker, language)))
         }),
     );
     if let Some(data) = eframe::storage_dir(STORAGE_NAME)
@@ -114,6 +116,8 @@ fn main() -> eframe::Result {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Step {
+    /// On its own, without the list of steps.
+    Language,
     Welcome,
     Terms,
     Progress,
@@ -124,6 +128,7 @@ struct Setup {
     uninstall: bool,
     image: Arc<Image>,
     step: Step,
+    picker: language::Picker,
     language: Language,
     accepted: bool,
     desktop: bool,
@@ -137,15 +142,21 @@ struct Setup {
 }
 
 impl Setup {
-    fn new(uninstall: bool, image: Arc<Image>, language: Language) -> Self {
+    fn new(
+        uninstall: bool,
+        image: Arc<Image>,
+        picker: language::Picker,
+        language: Language,
+    ) -> Self {
         Self {
             uninstall,
             image,
             step: if uninstall {
                 Step::Welcome
             } else {
-                Step::Terms
+                Step::Language
             },
+            picker,
             language,
             accepted: false,
             desktop: true,
@@ -166,7 +177,7 @@ impl Setup {
             ]
         } else {
             vec![
-                (Step::Terms, tr("Termini e lingua", "Terms and language")),
+                (Step::Terms, tr("Termini", "Terms")),
                 (Step::Welcome, tr("Opzioni", "Options")),
                 (Step::Progress, tr("Installazione", "Installation")),
                 (Step::Done, tr("Completato", "Completed")),
@@ -229,6 +240,12 @@ impl eframe::App for Setup {
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let p = palette(ui);
+        if self.step == Step::Language {
+            egui::CentralPanel::default()
+                .frame(Frame::new().fill(p.canvas))
+                .show(ui, |ui| self.language_page(ui));
+            return;
+        }
         egui::Panel::left("steps")
             .resizable(false)
             .exact_size(232.0)
@@ -429,17 +446,19 @@ impl Setup {
                     ),
                 );
             }
+            // It has its own page.
+            (Step::Language, _) => {}
             (Step::Terms, _) => {
                 title(
                     ui,
                     tr("Benvenuto in Cygnus", "Welcome to Cygnus"),
                     tr(
-                        "Accetta i termini e scegli la lingua per continuare.",
-                        "Accept the terms and choose the language to continue.",
+                        "Accetta i termini per continuare.",
+                        "Accept the terms to continue.",
                     ),
                 );
-                // Room left below for the check box and the language.
-                let height = (ui.available_height() - 92.0).max(80.0);
+                // Room left below for the check box.
+                let height = (ui.available_height() - 46.0).max(80.0);
                 card(ui, |ui| {
                     egui::ScrollArea::vertical()
                         .max_height(height - 32.0)
@@ -455,8 +474,6 @@ impl Setup {
                         "I have read and accept the terms and conditions",
                     ),
                 );
-                ui.add_space(12.0);
-                self.language_row(ui);
             }
             (Step::Welcome, true) => {
                 title(
@@ -563,32 +580,21 @@ impl Setup {
         }
     }
 
-    /// The language of the setup and of the app: a label and a drop-down.
-    fn language_row(&mut self, ui: &mut egui::Ui) {
-        let p = palette(ui);
-        let before = self.language;
-        ui.horizontal(|ui| {
-            ui.set_min_height(34.0);
-            ui.label(RichText::new(tr("Lingua", "Language")).color(p.text_secondary));
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let label = |l: Language| match l {
-                    Language::Italian => "Italiano",
-                    Language::English => "English",
-                };
-                egui::ComboBox::from_id_salt("language")
-                    .width(180.0)
-                    .selected_text(label(self.language))
-                    .show_ui(ui, |ui| {
-                        for l in [Language::English, Language::Italian] {
-                            ui.selectable_value(&mut self.language, l, label(l))
-                                .on_hover_cursor(egui::CursorIcon::PointingHand);
-                        }
-                    })
-                    .response
-                    .on_hover_cursor(egui::CursorIcon::PointingHand);
-            });
-        });
-        if self.language != before {
+    /// The language of the setup and of the app, on the whole window.
+    fn language_page(&mut self, ui: &mut egui::Ui) {
+        let area = ui.max_rect();
+        brand::paint_logo(ui, area.left() + 28.0, area.top() + 42.0, 24.0);
+        let foot = Rect::from_min_max(
+            egui::pos2(area.left() + 36.0, area.bottom() - 76.0),
+            area.max - egui::vec2(36.0, 0.0),
+        );
+        let above = Rect::from_min_max(area.min, egui::pos2(area.right(), foot.top()));
+        let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(above));
+        self.picker.ui(&mut inside);
+        let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(foot));
+        self.actions(&mut inside);
+        if self.picker.language() != self.language {
+            self.language = self.picker.language();
             i18n::set_english(self.language == Language::English);
             ui.ctx()
                 .send_viewport_cmd(egui::ViewportCommand::Title(window_title(false).to_owned()));
@@ -601,12 +607,21 @@ impl Setup {
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
             match (self.step, self.uninstall) {
+                (Step::Language, _) => {
+                    let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
+                    if primary(ui, tr("Continua", "Continue"), true).clicked() || enter {
+                        self.step = Step::Terms;
+                    }
+                    if secondary(ui, tr("Annulla", "Cancel")).clicked() {
+                        ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                    }
+                }
                 (Step::Terms, _) => {
                     if primary(ui, tr("Avanti", "Next"), self.accepted).clicked() {
                         self.step = Step::Welcome;
                     }
-                    if secondary(ui, tr("Annulla", "Cancel")).clicked() {
-                        ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                    if secondary(ui, tr("Indietro", "Back")).clicked() {
+                        self.step = Step::Language;
                     }
                 }
                 (Step::Welcome, false) => {

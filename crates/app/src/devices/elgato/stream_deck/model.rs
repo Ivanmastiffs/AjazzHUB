@@ -39,6 +39,8 @@ macro_rules! choices {
     };
 }
 
+pub(in crate::devices) use choices;
+
 choices! {
     /// Where the title is written.
     Align {

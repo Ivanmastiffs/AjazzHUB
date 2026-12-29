@@ -92,11 +92,17 @@ impl Handle {
                 // are no longer used by the system when this frame returns.
                 let mut n = 0u32;
                 // SAFETY: `ov` is the pending operation on `self.file`.
-                unsafe {
+                let done = unsafe {
                     CancelIoEx(self.file, &ov);
-                    GetOverlappedResult(self.file, &ov, &mut n, 1);
-                }
-                return Err(IoError::Timeout);
+                    GetOverlappedResult(self.file, &ov, &mut n, 1)
+                };
+                // It may have ended just before the cancellation: a report
+                // that came then is not to be lost.
+                return if done != 0 && n > 0 {
+                    Ok(n as usize)
+                } else {
+                    Err(IoError::Timeout)
+                };
             }
             if wait != WAIT_OBJECT_0 {
                 return Err(IoError::Os(last_error("WaitForSingleObject")));

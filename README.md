@@ -51,7 +51,7 @@ Then came a mixer, a headset and a Stream Deck, each with its own program. The s
 **By type of device**
 
 - **Keyboards:** key remapping, macros, lighting effects, onboard profiles. On the AK820 Pro also the Fn layer, per-key colours, music rhythm, clock sync and images on the display.
-- **Mice:** DPI levels, polling rate, buttons, macros, onboard profiles and sleep time.
+- **Mice:** DPI levels, polling rate, buttons, macros, onboard profiles and sleep time. On the MX Vertical: button actions, gestures, a quick actions window, a setup for each program, pointer and wheel, switching between computers.
 - **Audio mixers:** volumes, routing, microphone, lighting and profiles, without the maker's app.
 - **Headsets:** headset and microphone volume, microphone test, battery.
 - **Macro pads:** drag actions onto the keys, with pages, folders, profiles and Stream Deck plugins.
@@ -65,8 +65,11 @@ Then came a mixer, a headset and a Stream Deck, each with its own program. The s
 | **AJAZZ AK33 RGB** (keyboard) | ✅ | not tested | not tested | Keys, lighting, macros and onboard profiles; macros not tested on hardware yet |
 | **TC-Helicon GoXLR Mini** (audio mixer) | ✅ | — | — | New, still being tested |
 | **Logitech G435 LIGHTSPEED** (headset) | — | ✅ | ✅ | New, still being tested, above all over Bluetooth |
+| **Logitech MX Vertical** (mouse) | not tested | ✅ Unifying | not tested | New: reading and settings tested on a real one, button actions and gestures not yet |
 | **Elgato Stream Deck Mini** (macro pad) | ✅ | — | — | New, its keys not tested on a real one yet |
 | **Other Elgato Stream Decks** (MK.2, XL, Neo, +, + XL, Studio, Pedal, modules) | to be tested | — | — | Written from the documentation, never tried on a real one |
+
+The MX Vertical keeps no button actions of its own: they work while Cygnus is open, also in the tray, and while Logi Options+ is closed, since only one program at a time can drive the mouse.
 
 For the GoXLR Mini, Cygnus downloads and installs TC-Helicon's driver when it is missing; Windows asks for your permission. A Stream Deck plugin is a program of its own: install only those you trust.
 
@@ -138,7 +141,7 @@ As with any internet request, these servers see your IP address.
 
 Cygnus is an independent, community project. It is **not affiliated with, endorsed, sponsored or supported by** AJAZZ, TC-Helicon, Logitech, Elgato or any other maker of the devices it works with.
 
-**AJAZZ**, **TC-Helicon**, **GoXLR**, **Logitech**, **LIGHTSPEED**, **Elgato**, **Stream Deck**, the other product names and the **product photographs** shown in the app and in this repository are the **property of their respective owners**. They are used only to identify the devices the software works with. The project claims no ownership of them, and the open-source licence below does **not** cover them. [NOTICE](NOTICE) lists them with their sources.
+**AJAZZ**, **TC-Helicon**, **GoXLR**, **Logitech**, **LIGHTSPEED**, **MX Vertical**, **Elgato**, **Stream Deck**, the other product names and the **product photographs** shown in the app and in this repository are the **property of their respective owners**. They are used only to identify the devices the software works with. The project claims no ownership of them, and the open-source licence below does **not** cover them. [NOTICE](NOTICE) lists them with their sources.
 
 The drawing of the GoXLR Mini, and the way the device is controlled, come from [GoXLR Utility](https://github.com/GoXLR-on-Linux/goxlr-utility) (MIT License, © Craig McLure, Nathan Adams), which is not affiliated with this project either.
 
@@ -170,6 +173,7 @@ Poi sono arrivati un mixer, delle cuffie e uno Stream Deck, ognuno con il suo pr
 - **AJAZZ AK33 RGB**: con il cavo; le macro non sono ancora state provate su una tastiera vera.
 - **TC-Helicon GoXLR Mini**: volumi, luci, instradamento, microfono e profili. È una parte nuova, ancora in prova. Se il driver manca, Cygnus lo scarica e lo installa; Windows chiede il permesso.
 - **Logitech G435 LIGHTSPEED**: volumi, prova del microfono e batteria. È una parte nuova, ancora in prova.
+- **Logitech MX Vertical**: azioni dei tasti, gesti, azioni rapide, impostazioni per ogni programma, puntatore, rotella e cambio di computer. È una parte nuova: con il ricevitore Unifying lettura e impostazioni sono provate, le azioni dei tasti e i gesti non ancora; cavo e Bluetooth sono da provare. Funziona con Cygnus aperto, anche ridotto a icona, e con Logi Options+ chiuso.
 - **Elgato Stream Deck Mini**: tasti, pagine, cartelle, profili e plugin; i tasti non sono ancora stati provati su un dispositivo vero. Gli altri modelli seguono la documentazione e sono tutti da provare.
 
 Un plugin è un programma: installa solo quelli di cui ti fidi.

@@ -836,45 +836,18 @@ impl Desk {
     }
 
     pub fn app_choice(&mut self, ui: &mut egui::Ui, id: &str, now: &str) -> Option<pc::App> {
-        let shown = if now.is_empty() {
-            tr("Scegli…", "Choose…")
-        } else {
-            now
-        };
-        let button = ui.button(format!("{shown} ⏷"));
-        if button.clicked() {
-            self.filter.clear();
-            if self.apps.is_none() {
-                self.fetch_apps();
-            }
+        let mut fetch = false;
+        let out = app_choice(
+            ui,
+            id,
+            now,
+            &mut self.filter,
+            self.apps.as_deref(),
+            &mut fetch,
+        );
+        if fetch {
+            self.fetch_apps();
         }
-        let mut out = None;
-        egui::Popup::menu(&button)
-            .id(Id::unique(("deck-apps", id)))
-            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-            .show(|ui| {
-                ui.set_width(300.0);
-                let field = text_field(ui, &mut self.filter, tr("Cerca", "Search"));
-                if button.clicked() {
-                    field.request_focus();
-                }
-                let Some(apps) = &self.apps else {
-                    ui.spinner();
-                    return;
-                };
-                let filter = self.filter.to_lowercase();
-                ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
-                    let fits = apps
-                        .iter()
-                        .filter(|a| a.name.to_lowercase().contains(&filter));
-                    for app in fits {
-                        if ui.button(&app.name).clicked() {
-                            out = Some(app.clone());
-                            ui.close();
-                        }
-                    }
-                });
-            });
         out
     }
 
@@ -904,80 +877,132 @@ impl Desk {
         }
     }
 
-    /// The keys are pressed to be written there.
     fn shortcut_field(&mut self, ui: &mut egui::Ui, keys: &mut Shortcut, id: Id) {
-        let recording = self.recording.as_ref().is_some_and(|r| r.field == id);
-        let shown = match &self.recording {
-            Some(r) if recording && !r.keys.is_empty() => pc::shortcut_name(r.keys),
-            _ if recording => tr("Premi i tasti…", "Press the keys…").to_owned(),
-            _ if keys.is_empty() => {
-                tr("Clicca e premi i tasti", "Click and press the keys").to_owned()
+        shortcut_field(ui, &mut self.recording, keys, id);
+    }
+}
+
+/// A program of the start menu, looked for by name; `fetch` when the list
+/// is wanted and not there yet.
+pub fn app_choice(
+    ui: &mut egui::Ui,
+    id: &str,
+    now: &str,
+    filter: &mut String,
+    apps: Option<&[pc::App]>,
+    fetch: &mut bool,
+) -> Option<pc::App> {
+    let shown = if now.is_empty() {
+        tr("Scegli…", "Choose…")
+    } else {
+        now
+    };
+    let button = ui.button(format!("{shown} ⏷"));
+    if button.clicked() {
+        filter.clear();
+        *fetch = apps.is_none();
+    }
+    let mut out = None;
+    egui::Popup::menu(&button)
+        .id(Id::unique(("deck-apps", id)))
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show(|ui| {
+            ui.set_width(300.0);
+            let field = text_field(ui, filter, tr("Cerca", "Search"));
+            if button.clicked() {
+                field.request_focus();
             }
-            _ => pc::shortcut_name(*keys),
-        };
-        let width = (ui.available_width() - 130.0).clamp(120.0, 260.0);
-        let button = egui::Button::selectable(recording, shown).min_size(vec2(width, 28.0));
-        let button = ui.add(button);
-        if button.clicked() {
-            self.recording = Some(Recording {
-                field: id,
-                keys: Shortcut::default(),
-                ready: false,
-            });
-            // A key pressed here is not for the button.
-            button.surrender_focus();
-        } else if button.clicked_elsewhere() && recording {
-            self.recording = None;
-        }
-        if let Some(r) = &mut self.recording
-            && r.field == id
-        {
-            let held = pc::held();
-            if !r.ready {
-                r.ready = held.is_empty();
-            } else if held.key != 0 {
-                *keys = held;
-                self.recording = None;
-            } else if held.is_empty() && !r.keys.is_empty() {
-                // Only modifiers, now released.
-                *keys = r.keys;
-                self.recording = None;
-            } else {
-                r.keys.modifiers |= held.modifiers;
-            }
-            ui.ctx().request_repaint_after(Duration::from_millis(15));
-        }
-        let more = ui.button("⏷");
-        egui::Popup::menu(&more)
-            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-            .show(|ui| {
-                ui.set_width(230.0);
-                for pair in MODIFIERS.chunks(2) {
-                    ui.horizontal(|ui| {
-                        for (bit, _, name) in pair {
-                            let mut on = keys.modifiers & bit != 0;
-                            if ui.checkbox(&mut on, *name).changed() {
-                                keys.modifiers ^= bit;
-                            }
-                        }
-                    });
+            let Some(apps) = apps else {
+                ui.spinner();
+                return;
+            };
+            let filter = filter.to_lowercase();
+            ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
+                let fits = apps
+                    .iter()
+                    .filter(|a| a.name.to_lowercase().contains(&filter));
+                for app in fits {
+                    if ui.button(&app.name).clicked() {
+                        out = Some(app.clone());
+                        ui.close();
+                    }
                 }
-                ui.separator();
-                ScrollArea::vertical().max_height(180.0).show(ui, |ui| {
-                    // Those many keyboards do not have.
-                    let rare = (0x7C..=0x87).chain([0x2C, 0x91, 0x13, 0x5D, 0x90]);
-                    for vk in rare.chain(0x70..=0x7B).chain(0x60..=0x6F) {
-                        let on = keys.key == vk;
-                        if ui.selectable_label(on, pc::key_name(vk)).clicked() {
-                            keys.key = vk;
+            });
+        });
+    out
+}
+
+/// The keys are pressed to be written there.
+pub fn shortcut_field(ui: &mut egui::Ui, now: &mut Option<Recording>, keys: &mut Shortcut, id: Id) {
+    let recording = now.as_ref().is_some_and(|r| r.field == id);
+    let shown = match &*now {
+        Some(r) if recording && !r.keys.is_empty() => pc::shortcut_name(r.keys),
+        _ if recording => tr("Premi i tasti…", "Press the keys…").to_owned(),
+        _ if keys.is_empty() => tr("Clicca e premi i tasti", "Click and press the keys").to_owned(),
+        _ => pc::shortcut_name(*keys),
+    };
+    let width = (ui.available_width() - 130.0).clamp(120.0, 260.0);
+    let button = egui::Button::selectable(recording, shown).min_size(vec2(width, 28.0));
+    let button = ui.add(button);
+    if button.clicked() {
+        *now = Some(Recording {
+            field: id,
+            keys: Shortcut::default(),
+            ready: false,
+        });
+        // A key pressed here is not for the button.
+        button.surrender_focus();
+    } else if button.clicked_elsewhere() && recording {
+        *now = None;
+    }
+    if let Some(r) = now
+        && r.field == id
+    {
+        let held = pc::held();
+        if !r.ready {
+            r.ready = held.is_empty();
+        } else if held.key != 0 {
+            *keys = held;
+            *now = None;
+        } else if held.is_empty() && !r.keys.is_empty() {
+            // Only modifiers, now released.
+            *keys = r.keys;
+            *now = None;
+        } else {
+            r.keys.modifiers |= held.modifiers;
+        }
+        ui.ctx().request_repaint_after(Duration::from_millis(15));
+    }
+    let more = ui.button("⏷");
+    egui::Popup::menu(&more)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show(|ui| {
+            ui.set_width(230.0);
+            for pair in MODIFIERS.chunks(2) {
+                ui.horizontal(|ui| {
+                    for (bit, _, name) in pair {
+                        let mut on = keys.modifiers & bit != 0;
+                        if ui.checkbox(&mut on, *name).changed() {
+                            keys.modifiers ^= bit;
                         }
                     }
                 });
+            }
+            ui.separator();
+            ScrollArea::vertical().max_height(180.0).show(ui, |ui| {
+                // Those many keyboards do not have.
+                let rare = (0x7C..=0x87).chain([0x2C, 0x91, 0x13, 0x5D, 0x90]);
+                for vk in rare.chain(0x70..=0x7B).chain(0x60..=0x6F) {
+                    let on = keys.key == vk;
+                    if ui.selectable_label(on, pc::key_name(vk)).clicked() {
+                        keys.key = vk;
+                    }
+                }
             });
-        let words = tr("Svuota", "Clear");
-        if !keys.is_empty() && kit::icon_button(ui, Icon::Eraser, words, true, false).clicked() {
-            *keys = Shortcut::default();
-        }
+        });
+    let words = tr("Svuota", "Clear");
+    if !keys.is_empty() && kit::icon_button(ui, Icon::Eraser, words, true, false).clicked() {
+        *keys = Shortcut::default();
     }
 }
 
