@@ -18,6 +18,8 @@ pub const MOUSE_USAGE: u16 = 0x0002;
 /// Usage of the AJ179 PRO event collection (input reports, same usage page).
 pub const MOUSE_EVENT_USAGE: u16 = 0x0001;
 
+pub const VID_LOGITECH: u16 = 0x046D;
+
 /// Command collection of the AK33 RGB (output and input reports).
 pub const AK33_USAGE_PAGE: u16 = 0xFF1C;
 pub const AK33_USAGE: u16 = 0x0092;
@@ -40,6 +42,8 @@ pub enum Model {
     /// Logitech mouse, looked for also behind its receiver by `app`'s
     /// `mx_vertical` module: no rule here recognises it.
     MxVertical,
+    /// Logitech keyboard with a cable and nothing to set in it: only shown.
+    K120,
 }
 
 impl Model {
@@ -52,6 +56,17 @@ impl Model {
             Model::G435 => "Logitech G435",
             Model::StreamDeck => "Elgato Stream Deck",
             Model::MxVertical => "Logitech MX Vertical",
+            Model::K120 => "Logitech K120",
+        }
+    }
+
+    /// It has a cable only, and no battery.
+    pub fn wired_only(self) -> bool {
+        match self {
+            // AJAZZ also sells a wireless AK33, not tested: how it differs
+            // is not known.
+            Model::Ak33Rgb | Model::K120 | Model::GoxlrMini | Model::StreamDeck => true,
+            Model::Ak820Pro | Model::Aj179Pro | Model::G435 | Model::MxVertical => false,
         }
     }
 }
@@ -347,6 +362,20 @@ pub fn recognize(dev: &PhysicalDevice) -> Option<Recognition> {
                 )
             })
         }
+
+        // Only the keys and the media keys of any keyboard (read from one,
+        // 2026-12-29): no channel of its own.
+        (VID_LOGITECH, 0xC31C) if dev.bus == Bus::Usb => Some(rec(
+            Model::K120,
+            Connection::UsbCable,
+            Support::ReadOnly {
+                reason: tr(
+                    "La tastiera non ha funzioni da configurare.",
+                    "The keyboard has no functions to configure.",
+                ),
+            },
+            "k120.usb",
+        )),
 
         // A receiver the original drives. Which mouse is paired is known
         // only once its id is read through it: the mouse worker hides the
@@ -744,6 +773,32 @@ mod tests {
         assert_eq!(unsupported(&device(0x1234, Bus::Other, 0x0002, None)), None);
         assert_eq!(unsupported(&device(0x1234, Bus::Usb, 0x0005, None)), None);
         assert_eq!(unsupported(&device(0x0FD9, Bus::Usb, 0x0006, None)), None);
+    }
+
+    #[test]
+    fn the_k120_is_known_and_has_no_battery() {
+        let usb = |pid| {
+            let lens = (9, 2, 0);
+            vec![iface(
+                "{A}",
+                0x046D,
+                pid,
+                1,
+                Bus::Usb,
+                Some(0),
+                None,
+                1,
+                6,
+                lens,
+                None,
+            )]
+        };
+        let r = one(usb(0xC31C)).expect("recognised");
+        assert_eq!(r.model, Some(Model::K120));
+        assert_eq!(r.connection, Connection::UsbCable);
+        assert!(Model::K120.wired_only() && !Model::MxVertical.wired_only());
+        // Another Logitech keyboard.
+        assert_eq!(one(usb(0xC31D)), None);
     }
 
     #[test]

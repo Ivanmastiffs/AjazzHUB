@@ -4,6 +4,7 @@ use super::fields::{self, Level, computers};
 use super::model::{Action, Button, Config, Program, SCROLL, Setup, Speed};
 use super::worker::Link;
 use super::{Ask, MxVertical, Page, panel, photo};
+use crate::battery;
 use crate::configurator::callout::{Callout, Says};
 use crate::configurator::layout::{self, Part};
 use crate::configurator::photo_view::{self, PhotoView};
@@ -68,7 +69,14 @@ impl MxVertical {
         let there = self.present() && !self.is_asleep();
         // Only this page names the device, as for the other mice.
         let device = (page == Page::Configurator).then_some((Model::MxVertical.name(), there));
-        kit::page_header(ui, title, device);
+        kit::page_header_with(ui, title, device, |ui| {
+            let state = battery::State::new(self.charging(), self.battery());
+            if let Some((state, label)) = state.zip(self.battery_label())
+                && page == Page::Configurator
+            {
+                battery::tag(ui, state, label, self.charging());
+            }
+        });
         self.banner(ui);
         // One taken away meanwhile.
         self.program = self.program.filter(|i| *i < self.config.programs.len());

@@ -8,6 +8,7 @@ use crate::devices::ajazz::ak33_rgb::{self, Ak33};
 use crate::devices::ajazz::ak820_pro::display::DisplayPage;
 use crate::devices::elgato::stream_deck::{self, StreamDeck};
 use crate::devices::logitech::g435::Headset;
+use crate::devices::logitech::k120;
 use crate::devices::logitech::mx_vertical::{self, MxVertical};
 use crate::devices::tc_helicon::goxlr_mini::{self, Goxlr};
 use crate::devices::{self, DevicesState};
@@ -212,6 +213,8 @@ impl Page {
             Model::G435 => &[Page::Configurator],
             Model::StreamDeck => &Self::STREAMDECK,
             Model::MxVertical => &Self::VERTICAL,
+            // Only to be seen.
+            Model::K120 => &[Page::Configurator],
         }
     }
 
@@ -296,6 +299,7 @@ impl Page {
         match self {
             Page::Configurator if model == Model::GoxlrMini => "Mixer",
             Page::Configurator if model == Model::G435 => "Audio",
+            Page::Configurator if model == Model::K120 => tr("Tastiera", "Keyboard"),
             Page::Configurator if model == Model::StreamDeck => tr("Tasti", "Keys"),
             _ => self.label(),
         }
@@ -1582,7 +1586,11 @@ impl eframe::App for CygnusApp {
             Model::Aj179Pro => self.mouse.blocked(self.devices.snapshot()),
             Model::Ak33Rgb => self.ak33.blocked(self.devices.snapshot()),
             // Their pages close when they leave.
-            Model::GoxlrMini | Model::G435 | Model::StreamDeck | Model::MxVertical => None,
+            Model::GoxlrMini
+            | Model::G435
+            | Model::StreamDeck
+            | Model::MxVertical
+            | Model::K120 => None,
             Model::Ak820Pro => {
                 devices::unavailable(self.devices.snapshot(), devices::Needs::Channel)
                     .map(str::to_owned)
@@ -1692,8 +1700,8 @@ impl CygnusApp {
     /// connected.
     fn companion_arrow(&mut self, ui: &mut egui::Ui) {
         let others: &[Model] = match self.focused {
-            Model::Aj179Pro | Model::MxVertical => &[Model::Ak820Pro, Model::Ak33Rgb],
-            Model::Ak820Pro | Model::Ak33Rgb => &[Model::Aj179Pro, Model::MxVertical],
+            Model::Aj179Pro | Model::MxVertical => &[Model::Ak820Pro, Model::Ak33Rgb, Model::K120],
+            Model::Ak820Pro | Model::Ak33Rgb | Model::K120 => &[Model::Aj179Pro, Model::MxVertical],
             Model::GoxlrMini | Model::G435 | Model::StreamDeck => return,
         };
         let snapshot = self.devices.snapshot();
@@ -1802,6 +1810,11 @@ impl CygnusApp {
                 ui.multiply_opacity(fade);
             }
             self.vertical.page_ui(ui, page);
+            return;
+        }
+        if self.focused == Model::K120 && self.page == Page::Configurator {
+            ui.multiply_opacity(fade);
+            k120::page_ui(ui, self.devices.snapshot());
             return;
         }
         if self.focused == Model::GoxlrMini

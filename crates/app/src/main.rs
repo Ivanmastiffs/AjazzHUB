@@ -23,6 +23,7 @@ mod keymaps;
 mod launcher;
 mod lighting;
 mod live;
+mod logo;
 mod macro_page;
 mod profiles_page;
 mod requests;

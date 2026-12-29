@@ -19,6 +19,7 @@ use crate::devices::connection_present;
 use crate::devices::logitech::g435::Headset;
 use crate::devices::logitech::mx_vertical::MxVertical;
 use crate::devices::tc_helicon::goxlr_mini::Goxlr;
+use crate::logo;
 use crate::theme::{self, palette};
 use crate::tilt::{Body, Tilt};
 use crate::ui_kit::{self, Icon};
@@ -114,7 +115,7 @@ enum Family {
 
 fn family(model: Model) -> Family {
     match model {
-        Model::Ak820Pro | Model::Ak33Rgb => Family::Keyboard,
+        Model::Ak820Pro | Model::Ak33Rgb | Model::K120 => Family::Keyboard,
         Model::Aj179Pro | Model::MxVertical => Family::Mouse,
         Model::GoxlrMini | Model::G435 | Model::StreamDeck => Family::Other,
     }
@@ -153,10 +154,11 @@ struct Spot {
     /// While one device takes the place of another on its side of the pair:
     /// how far above or below its place it is (-1..1), 0 at rest.
     aside: f32,
-    /// Its name must fit in the cell, not to run into the other device's.
-    fit_name: bool,
 }
 
+/// Height of the centre of the devices, as a part of the stage: under the
+/// symbol of the maker and the name.
+const MIDDLE: f32 = 0.52;
 /// The keyboard's part of the stage in the pair; the mouse has the rest.
 const KEYBOARD_SHARE: f32 = 0.62;
 /// Change of device on one side of the pair (s).
@@ -179,13 +181,50 @@ fn ease(t: f32) -> f32 {
 /// A large backdrop name, at rest.
 #[derive(Clone)]
 pub struct Backdrop {
-    text: String,
+    /// One line, or two for a long name.
+    lines: Vec<String>,
     size: f32,
     /// Size its letters are prepared at, see [`letters_size`].
     letters: f32,
     /// Bottom centre of the text box.
     bottom: Pos2,
     alpha: (f32, f32),
+    /// The symbol of the maker behind the device, its opacity and the stage
+    /// it is on.
+    symbol: Option<(Model, logo::Place, f32, Rect)>,
+}
+
+/// Distance between the two lines of a name, in sizes of its letters.
+const LINE: f32 = 0.9;
+
+/// The lines a name is written on, centred over the device, and the size of
+/// its letters. `space` is how wide the lines may be, and how tall the room
+/// between the symbol of the maker and the photo is. A name that would be
+/// small on one line goes on two.
+fn name_lines(name: &str, photo: Vec2, space: Vec2) -> (Vec<String>, f32) {
+    // Sized as for a keyboard-wide product, so a narrow device (a mouse)
+    // gets a name as large as the others.
+    let wanted = (photo.x.max(photo.y * 1.8) * 0.19).clamp(44.0, 190.0);
+    // A capital is about 0.66 of its size wide and 0.7 tall.
+    let fits = |longest: usize, lines: f32| {
+        let wide = space.x * 0.94 / (0.66 * longest.max(1) as f32);
+        let tall = space.y * 0.88 / (0.7 + LINE * (lines - 1.0));
+        wanted.min(wide).min(tall).max(12.0)
+    };
+    let long = |s: &str| s.chars().count();
+    let single = fits(long(name), 1.0);
+    let split = name
+        .match_indices(' ')
+        .map(|(i, _)| (&name[..i], &name[i + 1..]))
+        .min_by_key(|(a, b)| long(a).max(long(b)));
+    if let Some((a, b)) = split {
+        let double = fits(long(a).max(long(b)), 2.0);
+        // Two lines only when they make it clearly larger.
+        if single < wanted * 0.6 && double > single * 1.2 {
+            return (vec![a.to_owned(), b.to_owned()], double);
+        }
+    }
+    (vec![name.to_owned()], single)
 }
 
 /// Size to prepare the letters of a name shown at up to `size`. While the
@@ -243,10 +282,9 @@ impl Entry {
             .to_uppercase()
     }
 
-    /// The AK33 RGB supported here has a cable only. AJAZZ also sells a
-    /// wireless AK33, not tested: how it differs is not known.
+    /// A keyboard or a mouse that never comes without its cable.
     fn cable_only(&self) -> bool {
-        self.profile.is_some_and(|p| p.model == Model::Ak33Rgb)
+        self.profile.is_some_and(|p| p.model.wired_only())
     }
 }
 
@@ -608,7 +646,6 @@ impl Launcher {
                         room: vec2((stage.width() * 0.58).min(1100.0), stage.height() * 0.46),
                         offset,
                         aside: 0.0,
-                        fit_name: false,
                     },
                 )),
                 Stop::Pair { keyboards, mice } => {
@@ -626,7 +663,7 @@ impl Launcher {
                         })
                         .sum();
                     let beside = vec2(right.width() * 0.8, height);
-                    let middle = stage.top() + stage.height() * 0.46;
+                    let middle = stage.top() + stage.height() * MIDDLE;
                     let sides = [(left, room, &keyboards), (right, beside, &mice)];
                     arrows = sides.map(|(cell, room, shown)| {
                         let half = shown.last().map_or(0.0, |(e, _)| {
@@ -641,7 +678,6 @@ impl Launcher {
                                 room,
                                 offset,
                                 aside,
-                                fit_name: true,
                             };
                             spots.push((e, spot));
                         }
@@ -732,7 +768,7 @@ impl Launcher {
         if n > 1 {
             // One on each side of the stage.
             let place = |x: f32| {
-                let centre = pos2(x, stage.top() + stage.height() * 0.46);
+                let centre = pos2(x, stage.top() + stage.height() * MIDDLE);
                 Rect::from_center_size(centre, vec2(40.0, 40.0))
             };
             let left = place(stage.left() + 44.0);
@@ -901,7 +937,7 @@ fn device(
     let photo_size = vec2(base_width, base_width / aspect) * scale;
     let centre = pos2(
         cell.center().x + offset * stage.width(),
-        stage.top() + stage.height() * (0.46 + 0.4 * aside),
+        stage.top() + stage.height() * (MIDDLE + 0.4 * aside),
     );
     let photo_rect = Rect::from_center_size(centre, photo_size);
 
@@ -927,34 +963,19 @@ fn device(
     // Large model name behind the device: the foot of the letters is hidden
     // by the product, as if it rose from behind it, and it fades from top
     // to bottom into the stage.
-    // Sized as for a keyboard-wide product, so a narrow device (a mouse)
-    // gets a name as large as the others.
-    // The longest would be cut: the headset's in a narrow window, the Stream
-    // Deck's in any.
-    let long = matches!(
-        entry.model,
-        Some(Model::G435 | Model::StreamDeck | Model::MxVertical)
-    );
-    let widest = if spot.fit_name || long {
-        // A capital is about 0.66 of its size wide.
-        cell.width() * 0.94 / (0.66 * entry.backdrop_name().chars().count().max(1) as f32)
-    } else {
-        f32::INFINITY
-    };
-    let name_size = |photo: Vec2, scale: f32| {
-        (photo.x.max(photo.y * 1.8) * 0.19)
-            .clamp(44.0, 190.0)
-            .min(widest * scale)
-    };
-    let letters = letters_size(name_size(photo_size / scale, 1.0));
-    let name_size = name_size(photo_size, scale);
+    // Laid out as at rest, so that the lines do not change while it glides.
+    let photo_top = stage.height() * MIDDLE - photo_size.y / scale / 2.0;
+    let space = vec2(cell.width(), stage.top() + photo_top - logo::line(stage));
+    let (lines, at_rest) = name_lines(&entry.backdrop_name(), photo_size / scale, space);
+    let letters = letters_size(at_rest);
+    let name_size = at_rest * scale;
     let (top_alpha, foot_alpha) = if ui.visuals().dark_mode {
         (0.46, 0.04)
     } else {
         (0.36, 0.03)
     };
     let backdrop = Backdrop {
-        text: entry.backdrop_name(),
+        lines,
         size: name_size,
         letters,
         // Bottom of the text box = baseline + descent: with 0.34 em the
@@ -964,6 +985,10 @@ fn device(
             (top_alpha + 0.06 * hover) * opacity,
             (foot_alpha + 0.03 * hover) * opacity,
         ),
+        symbol: entry.model.map(|m| {
+            let at = logo::place(stage, centre.x, scale);
+            (m, at, opacity * (1.0 + 0.3 * hover), stage)
+        }),
     };
     // Coming back to this page the name rises from behind the device. While
     // it moves it is cut at the photo's top edge: the photo may still be
@@ -1112,12 +1137,7 @@ fn device(
             || (entry.model == Some(Model::G435) && headset.charging())
             || (entry.model == Some(Model::MxVertical) && vertical.charging());
         let battery = crate::battery::State::new(charging, entry.battery)
-            // The mixer and a keyboard that only has a cable have no battery.
-            .filter(|_| {
-                !entry.coming
-                    && !entry.cable_only()
-                    && !matches!(entry.model, Some(Model::GoxlrMini | Model::StreamDeck))
-            })
+            .filter(|_| !entry.coming && !entry.model.is_some_and(Model::wired_only))
             .map(|s| {
                 let color = match s {
                     crate::battery::State::Low(_) => p.warning.gamma_multiply(text_alpha),
@@ -1556,19 +1576,35 @@ impl Launcher {
 }
 
 impl Backdrop {
-    /// Draws the name `sink` (0..1) of the way down behind the device, with
+    /// Draws the symbol and the name `sink` (0..1) of the way down behind the device, with
     /// its opacity multiplied by `opacity`.
     pub fn paint(&self, painter: &egui::Painter, color: Color32, sink: f32, opacity: f32) {
         let drop = self.size * 0.55 * sink.clamp(0.0, 1.0);
-        backdrop_name(
-            painter,
-            &self.text,
-            self.size,
-            self.letters,
-            self.bottom + vec2(0.0, drop),
-            color,
-            (self.alpha.0 * opacity, self.alpha.1 * opacity),
-        );
+        // It sinks behind the name as the name does behind the device; its
+        // own foot cuts it, not the edge the name is cut at.
+        if let Some((model, at, strength, stage)) = self.symbol {
+            let whole = painter.with_clip_rect(stage);
+            logo::paint(&whole, model, at.sunk(sink), color, strength * opacity);
+        }
+        let last = self.lines.len().saturating_sub(1);
+        for (i, line) in self.lines.iter().enumerate() {
+            let up = (last - i) as f32 * self.size * LINE;
+            // Only the last one fades into the product.
+            let foot = if i == last {
+                self.alpha.1
+            } else {
+                self.alpha.0 * 0.7
+            };
+            backdrop_name(
+                painter,
+                line,
+                self.size,
+                self.letters,
+                self.bottom + vec2(0.0, drop - up),
+                color,
+                (self.alpha.0 * opacity, foot * opacity),
+            );
+        }
     }
 }
 
@@ -1582,6 +1618,19 @@ mod tests {
             profile: model.and_then(profile_for),
             ..goxlr_entry()
         }
+    }
+
+    #[test]
+    fn long_names_go_on_two_lines() {
+        let mouse = vec2(200.0, 290.0);
+        let (lines, size) = name_lines("LOGITECH MX VERTICAL", mouse, vec2(576.0, 160.0));
+        assert_eq!(lines, ["LOGITECH", "MX VERTICAL"]);
+        // It stays in its room, in width and in height.
+        assert!(size * 0.66 * 11.0 <= 576.0 && size * (0.7 + LINE) <= 160.0);
+        let (lines, _) = name_lines("LOGITECH K120", vec2(810.0, 280.0), vec2(960.0, 160.0));
+        assert_eq!(lines, ["LOGITECH K120"]);
+        let (lines, _) = name_lines("G435", mouse, vec2(100.0, 100.0));
+        assert_eq!(lines, ["G435"]);
     }
 
     #[test]

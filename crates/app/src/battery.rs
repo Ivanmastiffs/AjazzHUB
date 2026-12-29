@@ -8,7 +8,10 @@
 //! states are: on the cable = charging; otherwise from the percentage.
 
 use crate::devices::connection_present;
-use device::{Connection, Snapshot};
+use crate::launcher;
+use crate::theme::palette;
+use device::{Connection, Model, Snapshot};
+use eframe::egui;
 use i18n::tr;
 use std::collections::HashMap;
 use std::os::windows::process::CommandExt;
@@ -74,6 +77,10 @@ fn states(snapshot: &Snapshot) -> Vec<(String, State)> {
         let Some(r) = device.recognition.as_ref() else {
             continue;
         };
+        // There is none in it.
+        if r.model.is_some_and(Model::wired_only) {
+            continue;
+        }
         let cable = r.connection == Connection::UsbCable;
         let percent = device
             .telemetry
@@ -98,6 +105,43 @@ fn states(snapshot: &Snapshot) -> Vec<(String, State)> {
         .into_iter()
         .filter_map(|(t, c, p)| State::new(c, p).map(|s| (t, s)))
         .collect()
+}
+
+/// The battery of a connected device, if it has one and tells.
+pub fn of(snapshot: &Snapshot, model: Model) -> Option<State> {
+    let all = states(snapshot).into_iter();
+    all.filter(|(title, _)| title == model.name())
+        .map(|(_, state)| state)
+        .next()
+}
+
+/// The battery next to the name of its device, as on the home screen;
+/// `green`: it is on charge or full.
+pub fn tag(ui: &mut egui::Ui, state: State, label: String, green: bool) {
+    const SIGN: egui::Vec2 = egui::vec2(22.0, 11.0);
+    let p = palette(ui);
+    let (fill, ink) = match state {
+        _ if green => (p.success, p.text_secondary),
+        State::Critical(_) => (p.error, p.error),
+        State::Low(_) => (p.warning, p.warning),
+        _ => (p.text_secondary, p.text_secondary),
+    };
+    let outline = if green { fill } else { p.text_secondary };
+    egui::Frame::new()
+        .fill(p.raised)
+        .corner_radius(10)
+        .inner_margin(egui::Margin::symmetric(8, 2))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                let (body, _) = ui.allocate_exact_size(SIGN, egui::Sense::hover());
+                launcher::paint_battery(ui.painter(), body, state.level(), outline, fill);
+                if state == State::Charging {
+                    launcher::paint_bolt(ui.painter(), body, p.raised);
+                }
+                ui.label(egui::RichText::new(label).small().color(ink));
+            });
+        });
 }
 
 /// How far down a device has already been notified.

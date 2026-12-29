@@ -246,7 +246,9 @@ impl PhotoAsset {
     pub fn body(&self) -> crate::tilt::Body {
         if self.id == crate::devices::logitech::g435::PHOTO.id {
             crate::tilt::Body::Headset
-        } else if self.body_radius.is_some() || device::streamdeck::Kind::with_id(self.id).is_some()
+        } else if self.body_radius.is_some()
+            || self.id == crate::devices::logitech::k120::photo::PHOTO_ID
+            || device::streamdeck::Kind::with_id(self.id).is_some()
         {
             // Flat: what is drawn on its keys leans as they do.
             crate::tilt::Body::Slab

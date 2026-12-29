@@ -7,6 +7,7 @@ use super::preview::Preview;
 use super::share::{self, Import};
 use super::{Ak33, Event};
 use crate::configurator::PREVIEW_HEIGHT;
+use crate::configurator::callout::{Callout, Says};
 use crate::configurator::layout::{self, Part};
 use crate::configurator::photo_view::{self, Mapping, PhotoView};
 use crate::configurator::profile::Element;
@@ -244,40 +245,37 @@ impl Pages {
     }
 
     fn photo(&mut self, ui: &mut egui::Ui, kb: &mut Ak33) {
-        let Some(mut area) = layout::photo_area(ui) else {
+        let Some(whole) = layout::photo_area(ui) else {
             return;
         };
+        let mut area = layout::under_box(whole);
         // The virtual keyboard takes the bottom of the page; the photo shrinks.
         let keyboard =
             virtual_keyboard::size(area.width(), area.height() * 0.5).map(|(unit, height)| {
                 area.max.y -= height + 4.0;
                 (unit, height)
             });
-        let accent = palette(ui).accent;
         let hidden = self.hide_photo;
         let mut view = PhotoView::new("ak33-configurator");
         view.selected = self.selected;
-        let state = kb.state.as_ref();
+        let says = |e: &Element| {
+            let (state, key) = kb.state.as_ref().zip(proto::key(e.id))?;
+            let action = state.keymap().action(key, &state.default_keys)?;
+            Some(Says {
+                does: describe(kb, key, action),
+                changed: action != Action::Key(key.usage),
+            })
+        };
+        view.callout = Some(Callout {
+            area: whole.expand2(egui::vec2(8.0, 0.0)),
+            says: &says,
+        });
         let out = ui
             .scope(|ui| {
                 if hidden {
                     ui.multiply_opacity(0.0);
                 }
-                // Badge on keys that do something else than out of the box.
-                view.show(ui, &PROFILE, area, |painter, m, e| {
-                    let changed = state.zip(proto::key(e.id)).is_some_and(|(s, k)| {
-                        s.keymap()
-                            .action(k, &s.default_keys)
-                            .is_some_and(|a| a != Action::Key(k.usage))
-                    });
-                    if changed {
-                        let b = m.bounds(e);
-                        let r = (b.height() * 0.09).clamp(2.5, 5.0);
-                        let c = Pos2::new(b.max.x - r * 2.0, b.min.y + r * 2.0);
-                        painter.circle_filled(c, r + 1.0, Color32::WHITE);
-                        painter.circle_filled(c, r, accent);
-                    }
-                })
+                view.show(ui, &PROFILE, area, |_, _, _| {})
             })
             .inner;
         self.photo_rect = Some(out.mapping.image_rect);

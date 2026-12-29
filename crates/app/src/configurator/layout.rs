@@ -3,6 +3,7 @@
 //! it, one panel on the right (under the photo in narrow windows).
 
 use super::profile::DeviceProfile;
+use crate::battery::State;
 use crate::theme::palette;
 use crate::ui_kit;
 use device::Snapshot;
@@ -13,6 +14,20 @@ const STACK_BELOW: f32 = 960.0;
 
 /// Room under the photo: the switch and its one-line caption.
 const BELOW_PHOTO: f32 = 92.0;
+
+/// Room kept above a photo that has a virtual keyboard under it, for the
+/// box of its keys, on a page tall enough.
+const ABOVE_PHOTO: f32 = 70.0;
+
+/// The part of `area` left for such a photo and what is under it.
+pub fn under_box(area: Rect) -> Rect {
+    let above = if area.height() > 480.0 {
+        ABOVE_PHOTO
+    } else {
+        0.0
+    };
+    area.with_min_y(area.top() + above)
+}
 
 /// Which part of the page a [`split`] callback is drawing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -105,7 +120,7 @@ pub fn split(
     }
 }
 
-/// The page title with the device tag, above the photo.
+/// The page title with the device tag and its battery, above the photo.
 pub fn device_bar(
     ui: &mut egui::Ui,
     title: &str,
@@ -118,7 +133,13 @@ pub fn device_bar(
             .filter_map(|d| d.recognition.as_ref())
             .any(|r| r.model == Some(profile.model))
     });
-    ui_kit::page_header(ui, title, Some((profile.name, connected)));
+    let battery = snapshot.and_then(|s| crate::battery::of(s, profile.model));
+    ui_kit::page_header_with(ui, title, Some((profile.name, connected)), |ui| {
+        if let Some(state) = battery {
+            let green = matches!(state, State::Charging | State::Full);
+            crate::battery::tag(ui, state, state.label(), green);
+        }
+    });
 }
 
 /// Claims the photo part and returns the area the photo is fitted in,

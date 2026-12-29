@@ -13,8 +13,6 @@ use crate::configurator::layout::{self, Part};
 use crate::configurator::photo_view::{self, Cutout};
 use crate::configurator::profile::{ColorVariant, NormRect, PhotoAsset};
 use crate::devices::Notices;
-use crate::launcher;
-use crate::theme::palette;
 use crate::ui_kit as kit;
 use device::g435::{self, Charge};
 use device::{Connection, Model};
@@ -327,39 +325,11 @@ impl Headset {
 
     /// The battery next to the headset's name, once it is known.
     fn battery_tag(&self, ui: &mut egui::Ui) {
-        const SIGN: egui::Vec2 = vec2(22.0, 11.0);
-        let Some(label) = self.battery_label() else {
-            return;
-        };
-        let Some(state) = battery::State::new(self.charging(), self.battery()) else {
-            return;
-        };
-        let p = palette(ui);
-        let green = self.charging() || self.charged();
-        // The colours of the home screen.
-        let (fill, ink) = match state {
-            _ if green => (p.success, p.text_secondary),
-            battery::State::Critical(_) => (p.error, p.error),
-            battery::State::Low(_) => (p.warning, p.warning),
-            _ => (p.text_secondary, p.text_secondary),
-        };
-        let outline = if green { fill } else { p.text_secondary };
-        egui::Frame::new()
-            .fill(p.raised)
-            .corner_radius(10)
-            .inner_margin(egui::Margin::symmetric(8, 2))
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 6.0;
-                    let (body, _) = ui.allocate_exact_size(SIGN, egui::Sense::hover());
-                    launcher::paint_battery(ui.painter(), body, state.level(), outline, fill);
-                    if state == battery::State::Charging {
-                        launcher::paint_bolt(ui.painter(), body, p.raised);
-                    }
-                    let words = egui::RichText::new(label).small();
-                    ui.label(words.color(ink));
-                });
-            });
+        let state = battery::State::new(self.charging(), self.battery());
+        if let Some((state, label)) = state.zip(self.battery_label()) {
+            let green = self.charging() || self.charged();
+            battery::tag(ui, state, label, green);
+        }
     }
 
     /// The two volumes, as tall as the page, and two buttons.

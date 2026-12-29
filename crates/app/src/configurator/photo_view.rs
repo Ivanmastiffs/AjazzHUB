@@ -649,12 +649,14 @@ impl<'a> PhotoView<'a> {
         for e in profile.elements.iter().filter(interactive) {
             let is_hovered = hovered.is_some_and(|h| h.id == e.id);
             let is_selected = self.selected == Some(e.id);
-            let time = match (&self.callout, is_hovered) {
+            // The box stays on the selected one, unless another is pointed at.
+            let shown = is_hovered || (self.callout.is_some() && is_selected && hovered.is_none());
+            let time = match (&self.callout, shown) {
                 (None, _) => FADE,
                 (Some(_), true) => callout::IN,
                 (Some(_), false) => callout::OUT,
             };
-            let t = ctx.animate_bool_with_time(id.with(e.id), is_hovered, crate::theme::anim(time));
+            let t = ctx.animate_bool_with_time(id.with(e.id), shown, crate::theme::anim(time));
             if is_selected {
                 highlight(&painter, &mapping, e, accent, 1.0, true);
             }

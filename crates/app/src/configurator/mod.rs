@@ -5,6 +5,7 @@
 //!
 //! - `profile`    — data model (photo, elements, normalised hotspots);
 //! - `photo_view` — reusable photo widget (fit, hover, selection, zoom);
+//! - `callout`    — the line and the box that present an element;
 //! - `layout`     — page layout shared with the Luci page.
 //!
 //! The photo of each device is described in its folder (`crate::devices`).
@@ -17,14 +18,15 @@ pub mod profile;
 use crate::devices::ajazz::ak820_pro::display::DisplayPage;
 use crate::devices::ajazz::{aj179_pro, ak33_rgb, ak820_pro};
 use crate::devices::elgato::stream_deck;
-use crate::devices::logitech::{g435, mx_vertical};
+use crate::devices::logitech::{g435, k120, mx_vertical};
 use crate::devices::tc_helicon::goxlr_mini;
 use crate::keymaps::{self, KeymapEditor};
 use crate::lighting;
 use crate::ui_kit as panel;
 use crate::virtual_keyboard;
+use callout::{Callout, Says};
 use device::{Model, Snapshot};
-use eframe::egui::{self, Color32, Pos2};
+use eframe::egui::{self, Pos2};
 use i18n::tr;
 use layout::Part;
 use photo_view::PhotoView;
@@ -47,11 +49,12 @@ pub fn set_color(model: Model, color: &str) {
     }
 }
 
-pub fn profiles() -> [&'static DeviceProfile; 3] {
+pub fn profiles() -> [&'static DeviceProfile; 4] {
     [
         &ak820_pro::photo::PROFILE,
         &aj179_pro::photo::PROFILE,
         &ak33_rgb::photo::PROFILE,
+        &k120::photo::PROFILE,
     ]
 }
 
@@ -70,6 +73,7 @@ pub fn photo_of(model: Model) -> &'static PhotoAsset {
         Model::G435 => &g435::PHOTO,
         Model::StreamDeck => stream_deck::photo(),
         Model::MxVertical => &mx_vertical::PHOTO,
+        Model::K120 => &k120::photo::PROFILE.photo,
     }
 }
 
@@ -193,9 +197,10 @@ impl ConfiguratorPage {
     /// and the layer switch centred under the keyboard. On the Fn layer the
     /// keys it cannot remap are highlighted, as in the original app.
     fn photo(&mut self, ui: &mut egui::Ui, screen: photo_view::Screen) {
-        let Some(mut area) = layout::photo_area(ui) else {
+        let Some(whole) = layout::photo_area(ui) else {
             return;
         };
+        let mut area = layout::under_box(whole);
         // The virtual keyboard takes the bottom of the page; the photo shrinks.
         let keyboard =
             virtual_keyboard::size(area.width(), area.height() * 0.5).map(|(unit, height)| {
@@ -213,7 +218,20 @@ impl ConfiguratorPage {
         view.selected = self.selected;
         view.marked = &protocol::layout::FN_LAYER_LOCKED;
         view.marked_strength = fn_layer;
-        let accent = crate::theme::palette(ui).accent;
+        let says = |e: &Element| {
+            if e.kind != ElementKind::Key {
+                return None;
+            }
+            let action = keymaps.action(e.id);
+            Some(Says {
+                does: keymaps.describe(action),
+                changed: action != KeyAction::Default,
+            })
+        };
+        view.callout = Some(Callout {
+            area: whole.expand2(egui::vec2(8.0, 0.0)),
+            says: &says,
+        });
         let hidden = self.hide_photo;
         let out = ui
             .scope(|ui| {
@@ -224,15 +242,6 @@ impl ConfiguratorPage {
                     // The display always shows its content, never the photo's.
                     if e.kind == ElementKind::Display {
                         photo_view::paint_screen(painter, m, e, screen);
-                    }
-                    // Badge on keys whose assignment on this layer differs from the
-                    // firmware default.
-                    if e.kind == ElementKind::Key && keymaps.action(e.id) != KeyAction::Default {
-                        let b = m.bounds(e);
-                        let r = (b.height() * 0.09).clamp(2.5, 5.0);
-                        let c = Pos2::new(b.max.x - r * 2.0, b.min.y + r * 2.0);
-                        painter.circle_filled(c, r + 1.0, Color32::WHITE);
-                        painter.circle_filled(c, r, accent);
                     }
                 })
             })

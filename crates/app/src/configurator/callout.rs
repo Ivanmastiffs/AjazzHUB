@@ -17,6 +17,8 @@ pub const OUT: f32 = 0.22;
 /// The line: aslant out of the element, then level to the box.
 const ASLANT: Vec2 = vec2(26.0, 26.0);
 const LEVEL: f32 = 16.0;
+/// Between the picture and a box above it.
+const ABOVE: f32 = 12.0;
 const PADDING: Vec2 = vec2(14.0, 9.0);
 /// Between the two lines of text.
 const LINES: f32 = 3.0;
@@ -55,8 +57,10 @@ impl Callout<'_> {
     ) {
         let p = palette(ui);
         let edge = outline(m, e);
-        let layer = LayerId::new(Order::Tooltip, Id::unique("photo-callout"));
-        let over = ui.ctx().layer_painter(layer);
+        // It stays while the element is selected: under menus and questions.
+        let layer = LayerId::new(Order::Middle, Id::unique("photo-callout"));
+        let mut over = ui.ctx().layer_painter(layer);
+        over.set_opacity(ui.opacity());
 
         let says = (self.says)(e);
         let name = FontId::new(14.5, FontFamily::Name(SEMIBOLD.into()));
@@ -97,7 +101,6 @@ impl Callout<'_> {
         let words = part(t, 0.8, 1.0);
         let at = place.shown.min + PADDING + vec2(0.0, 4.0 * (1.0 - words));
         let under = vec2(0.0, name.size().y + LINES);
-        let mut over = over;
         over.multiply_opacity(words);
         over.galley(at, name, p.text);
         if let Some(does) = does {
@@ -151,8 +154,9 @@ struct Place {
 }
 
 /// Away from the middle of the picture and upwards, when there is room and
-/// no other element is in the way, even only of the line; the
-/// box never leaves `area`, unless it is too small for it.
+/// no other element is in the way, even only of the line. Among the keys of
+/// a keyboard one always is: then the line goes up to a box above the
+/// picture. The box never leaves `area`, unless it is too small for it.
 fn place(edge: &[Pos2], size: Vec2, area: Rect, picture: Rect, others: &[Rect]) -> Place {
     let bounds = Rect::from_points(edge);
     let out = if bounds.center().x < picture.center().x {
@@ -190,9 +194,22 @@ fn place(edge: &[Pos2], size: Vec2, area: Rect, picture: Rect, others: &[Rect]) 
         };
         !others.iter().any(|o| o.intersects(p.shown) || on_line(o))
     };
+    let above = |x: f32| {
+        let from = pos2(bounds.center().x, bounds.top());
+        let bend = pos2(from.x, picture.top() - ABOVE - size.y / 2.0);
+        let to = bend + vec2(LEVEL * x, 0.0);
+        let left = if x > 0.0 { to.x } else { to.x - size.x };
+        Place {
+            from,
+            bend,
+            to,
+            shown: Rect::from_min_size(pos2(left, bend.y - size.y / 2.0), size),
+        }
+    };
     let places = || ways.into_iter().map(|(x, y)| to_side(x, y)).filter(fits);
     places()
         .find(free)
+        .or_else(|| [out, -out].into_iter().map(above).find(fits))
         .or_else(|| places().next())
         .unwrap_or_else(|| {
             // Nowhere: over the picture, moved inside.
@@ -314,6 +331,27 @@ mod tests {
         assert!(place(&edge, size, area, area, &[]).to.x > button.right());
         let p = place(&edge, size, area, area, &[beside]);
         assert!(p.to.x < button.left());
+    }
+
+    /// A key has others all around: its box covers none of them.
+    #[test]
+    fn the_box_of_a_key_is_above_the_keyboard() {
+        let area = Rect::from_min_size(Pos2::ZERO, vec2(600.0, 400.0));
+        let picture = Rect::from_min_max(pos2(0.0, 120.0), pos2(600.0, 280.0));
+        let size = vec2(180.0, 50.0);
+        let key = |x: u16, y: u16| {
+            let at = pos2(f32::from(x) * 24.0, 120.0 + f32::from(y) * 24.0);
+            Rect::from_min_size(at, Vec2::splat(22.0))
+        };
+        let all: Vec<Rect> = (0..25)
+            .flat_map(|x| (0..6).map(move |y| key(x, y)))
+            .collect();
+        for one in &all {
+            let others: Vec<Rect> = all.iter().filter(|o| *o != one).copied().collect();
+            let p = place(&rounded(*one, 3.0), size, area, picture, &others);
+            assert!(area.contains_rect(p.shown));
+            assert!(all.iter().all(|k| !k.intersects(p.shown)), "{one:?}");
+        }
     }
 
     /// Wherever the element is, the box is inside and does not cover it.
