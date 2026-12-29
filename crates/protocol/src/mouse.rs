@@ -31,7 +31,6 @@ pub const PROFILES: u8 = 8;
 /// Command bytes.
 pub mod cmd {
     pub const FACTORY_RESET: u8 = 0x02;
-    pub const SET_KEY_MATRIX: u8 = 0x09;
     pub const SET_MACRO: u8 = 0x16;
     pub const SET_KEY: u8 = 0x50;
     pub const SET_OPTIONS: u8 = 0x53;
@@ -487,14 +486,6 @@ impl MouseFn {
             Self::Forward => [1, 0, 0xF4, 0],
             Self::WheelUp => [1, 0, 0xF5, 1],
             Self::WheelDown => [1, 0, 0xF5, 0xFF],
-        }
-    }
-
-    /// Code of the button in rapid fire and macros (`F0`…`F4`).
-    pub fn button_code(self) -> Option<u8> {
-        match self {
-            Self::WheelUp | Self::WheelDown => None,
-            other => Some(other.bytes()[2]),
         }
     }
 }

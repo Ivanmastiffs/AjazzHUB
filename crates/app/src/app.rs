@@ -496,6 +496,8 @@ fn page_fade(t: f32) -> f32 {
 
 impl CygnusApp {
     fn new(ctx: &egui::Context, paths: AppPaths, store: ConfigStore, loaded: Loaded) -> Self {
+        // First: some of what follows keeps the names it is made with.
+        i18n::set_english(loaded.config.language == Language::English);
         let mut start_hidden = starts_hidden(&loaded.config);
         let tray = match Tray::create(ctx) {
             Ok(tray) => Some(tray),
@@ -574,7 +576,6 @@ impl CygnusApp {
             quitting: false,
             status_shown: None,
         };
-        i18n::set_english(app.config.language == Language::English);
         if let Some(tray) = &app.tray {
             tray.retranslate();
         }
@@ -682,7 +683,7 @@ impl CygnusApp {
         {
             return Some(format!("{} · {link}", Model::MxVertical.name()));
         }
-        self.devices.connected_summary()
+        self.devices.connected_summary(self.focused)
     }
 
     fn handle_configurator_event(&mut self, event: configurator::Event) {

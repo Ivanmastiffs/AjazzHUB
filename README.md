@@ -42,8 +42,9 @@ Then came a mixer, a headset and a Stream Deck, each with its own program. The s
 
 **For every device**
 
-- **One home screen.** It shows only what is connected, with the battery level where the device reports it.
+- **One home screen.** It shows only what is connected, with the battery level where the device reports it. A connected device that Cygnus does not know yet has a button to request it.
 - **Changes apply immediately.** There is no "Apply" button.
+- **The device itself is the interface.** Point at a key or a button in the picture to see its name and what it does; click it to change it.
 - **Tray and autostart.** Cygnus can start with Windows and stay in the notification area. It warns you when a battery runs low.
 - **Updates.** At every start it looks for a new version and installs it with one click. It also tells you about new firmware, where the maker offers a check (currently the AJ179 PRO and the GoXLR Mini), and never installs it.
 - **Italian and English** interface; light, dark and OLED themes.
@@ -65,7 +66,7 @@ Then came a mixer, a headset and a Stream Deck, each with its own program. The s
 | **AJAZZ AK33 RGB** (keyboard) | ✅ | not tested | not tested | Keys, lighting, macros and onboard profiles; macros not tested on hardware yet |
 | **TC-Helicon GoXLR Mini** (audio mixer) | ✅ | — | — | New, still being tested |
 | **Logitech G435 LIGHTSPEED** (headset) | — | ✅ | ✅ | New, still being tested, above all over Bluetooth |
-| **Logitech MX Vertical** (mouse) | not tested | ✅ Unifying | not tested | New: reading and settings tested on a real one, button actions and gestures not yet |
+| **Logitech MX Vertical** (mouse) | not tested | ✅ Unifying | not tested | New: settings and button actions tested on a real one, gestures not yet |
 | **Logitech K120** (keyboard) | ✅ | — | — | Shown only: it has nothing to configure |
 | **Elgato Stream Deck Mini** (macro pad) | ✅ | — | — | New, its keys not tested on a real one yet |
 | **Other Elgato Stream Decks** (MK.2, XL, Neo, +, + XL, Studio, Pedal, modules) | to be tested | — | — | Written from the documentation, never tried on a real one |
@@ -174,7 +175,7 @@ Poi sono arrivati un mixer, delle cuffie e uno Stream Deck, ognuno con il suo pr
 - **AJAZZ AK33 RGB**: con il cavo; le macro non sono ancora state provate su una tastiera vera.
 - **TC-Helicon GoXLR Mini**: volumi, luci, instradamento, microfono e profili. È una parte nuova, ancora in prova. Se il driver manca, Cygnus lo scarica e lo installa; Windows chiede il permesso.
 - **Logitech G435 LIGHTSPEED**: volumi, prova del microfono e batteria. È una parte nuova, ancora in prova.
-- **Logitech MX Vertical**: azioni dei tasti, gesti, azioni rapide, impostazioni per ogni programma, puntatore, rotella e cambio di computer. È una parte nuova: con il ricevitore Unifying lettura e impostazioni sono provate, le azioni dei tasti e i gesti non ancora; cavo e Bluetooth sono da provare. Funziona con Cygnus aperto, anche ridotto a icona, e con Logi Options+ chiuso.
+- **Logitech MX Vertical**: azioni dei tasti, gesti, azioni rapide, impostazioni per ogni programma, puntatore, rotella e cambio di computer. È una parte nuova: con il ricevitore Unifying le impostazioni e le azioni dei tasti sono provate, i gesti non ancora; cavo e Bluetooth sono da provare. Funziona con Cygnus aperto, anche ridotto a icona, e con Logi Options+ chiuso.
 - **Logitech K120**: si vede soltanto, perché non ha funzioni da configurare.
 - **Elgato Stream Deck Mini**: tasti, pagine, cartelle, profili e plugin; i tasti non sono ancora stati provati su un dispositivo vero. Gli altri modelli seguono la documentazione e sono tutti da provare.
 

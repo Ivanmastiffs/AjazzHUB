@@ -11,7 +11,8 @@
 #
 # The programs are built with the C runtime linked statically, so the
 # target PC needs no Visual C++ Redistributable. A separate target folder
-# leaves the normal build cache alone.
+# leaves the normal build cache alone. The folder of who builds is not
+# written in the programs, which keep the paths of the sources for errors.
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -22,10 +23,13 @@ $out = Join-Path $root 'target\installer'
 $setup = Join-Path $out "Cygnus-Setup-$version.exe"
 
 Write-Host "Build Cygnus $version..."
-$env:RUSTFLAGS = '-C target-feature=+crt-static'
+$env:CARGO_ENCODED_RUSTFLAGS = @(
+    '-C', 'target-feature=+crt-static',
+    "--remap-path-prefix=$env:USERPROFILE=home"
+) -join [char]0x1f
 cargo build -p app --release --bins --target-dir $out
 if ($LASTEXITCODE -ne 0) { throw 'cargo build non riuscito' }
-Remove-Item Env:RUSTFLAGS
+Remove-Item Env:CARGO_ENCODED_RUSTFLAGS
 
 $app = [IO.File]::ReadAllBytes((Join-Path $out 'release\cygnus.exe'))
 $stub = [IO.File]::ReadAllBytes((Join-Path $out 'release\cygnus-setup.exe'))

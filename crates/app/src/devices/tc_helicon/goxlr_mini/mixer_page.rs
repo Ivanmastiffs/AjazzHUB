@@ -29,7 +29,7 @@ const INPUTS: Names = &[
 ];
 const OUTPUTS: Names = &[
     ("LineOut", "Line Out", "Line Out"),
-    ("Headphones", "Cuffie", "Headphones"),
+    ("Headphones", "Cuffie", "Phones"),
     ("MicMonitor", "Ascolto mic", "Mic monitor"),
 ];
 

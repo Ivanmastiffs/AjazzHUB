@@ -9,7 +9,7 @@ pub mod logitech;
 pub mod tc_helicon;
 
 use device::link::{self, Link, LinkWatcher};
-use device::{DetectedDevice, Detector, Snapshot};
+use device::{DetectedDevice, Detector, Model, Snapshot};
 use eframe::egui;
 use i18n::tr;
 use std::sync::Arc;
@@ -84,14 +84,19 @@ impl DevicesState {
         self.snapshot.as_ref()
     }
 
-    /// "AJAZZ AK820 Pro · USB (cavo)" for the first reachable device.
-    pub fn connected_summary(&self) -> Option<String> {
-        let device = self
+    /// "AJAZZ AK820 Pro · USB (cavo)" for `first` or, without it, the first
+    /// reachable device.
+    pub fn connected_summary(&self, first: Model) -> Option<String> {
+        let mut present = self
             .snapshot
             .as_ref()?
             .recognised()
-            .find(|d| connection_present(d))?;
-        let r = device.recognition.as_ref()?;
+            .filter(|d| connection_present(d))
+            .filter_map(|d| d.recognition.as_ref())
+            .collect::<Vec<_>>();
+        // Of the same kind they stay in the order they were found.
+        present.sort_by_key(|r| r.model != Some(first));
+        let r = present.first()?;
         Some(format!("{} · {}", r.title, r.connection))
     }
 
