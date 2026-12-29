@@ -13,7 +13,7 @@ use crate::macro_page::{self, MacroPage};
 use crate::theme::palette;
 use crate::ui_kit as kit;
 use device::Snapshot;
-use eframe::egui::{self, Color32, Pos2, RichText};
+use eframe::egui::{self, Pos2, RichText};
 use i18n::tr;
 use protocol::mouse::{self as proto, Action, Button, DpiLevel, DpiTable, ReportRate};
 
@@ -145,21 +145,6 @@ impl Pages {
             Pos2::new(left.right() + VIEW_GAP, left.top()),
             egui::vec2(h * sa, h),
         );
-        let accent = palette(ui).accent;
-        let keys = mouse.state.as_ref().map(|s| *s.keys());
-        // Badge on buttons that do something else than out of the box.
-        let badge = |painter: &egui::Painter, m: &photo_view::Mapping, e: &Element| {
-            let changed = photo::button(e.id)
-                .zip(keys)
-                .is_some_and(|(b, k)| proto::action_of(&k, b) != b.default_action());
-            if changed {
-                let b = m.bounds(e);
-                let r = (b.width().min(b.height()) * 0.12).clamp(2.5, 5.0);
-                let c = Pos2::new(b.max.x - r * 2.0, b.min.y + r * 2.0);
-                painter.circle_filled(c, r + 1.0, Color32::WHITE);
-                painter.circle_filled(c, r, accent);
-            }
-        };
         let hidden = self.hide_photo;
         let selected = self.selected;
         // The top view flies in from the home screen and back; the side
@@ -173,10 +158,29 @@ impl Pages {
         );
         let gone = (1.0 - reveal).max(layout::panel_out(ui.ctx()));
         let shift = egui::vec2(-24.0 * gone, 0.0);
+        let accent = palette(ui).accent;
+        let keys = mouse.state.as_ref().map(|s| *s.keys());
+        // Badge on buttons that do something else than out of the box.
+        let badge = |painter: &egui::Painter, m: &photo_view::Mapping, e: &Element| {
+            let changed = photo::button(e.id)
+                .zip(keys)
+                .is_some_and(|(b, k)| proto::action_of(&k, b) != b.default_action());
+            if changed {
+                let b = m.bounds(e);
+                let r = (b.width().min(b.height()) * 0.12).clamp(2.5, 5.0);
+                let c = Pos2::new(b.max.x - r * 2.0, b.min.y + r * 2.0);
+                kit::changed_dot(painter, c, r, accent);
+            }
+        };
+        let does = |e: &Element| {
+            mouse.state.as_ref()?;
+            Some(describe(mouse, photo::button(e.id)?))
+        };
         let show = |ui: &mut egui::Ui, id: &str, profile, rect, opacity: f32, flies: bool| {
             let mut view = PhotoView::new(id);
             view.selected = selected;
             view.flies = flies;
+            view.does = &does;
             ui.scope(|ui| {
                 if opacity < 1.0 {
                     ui.multiply_opacity(opacity);
@@ -731,6 +735,20 @@ impl Pages {
     }
 }
 
+/// What a button does now, in words; empty before the mouse was read.
+fn describe(mouse: &Mouse, button: Button) -> String {
+    let Some(state) = &mouse.state else {
+        return String::new();
+    };
+    let action = proto::action_of(state.keys(), button);
+    let repeat = match action {
+        Action::Macro { slot, .. } => mouse.repeat_of(slot),
+        _ => 1,
+    };
+    let library = &mouse.library;
+    actions::describe(action, &library.macros, &library.slots, repeat)
+}
+
 fn overview(ui: &mut egui::Ui, mouse: &Mouse) {
     let profile = &*photo::PROFILE;
     let Some(s) = &mouse.state else {
@@ -748,11 +766,7 @@ fn overview(ui: &mut egui::Ui, mouse: &Mouse) {
             .iter()
             .filter(|b| proto::action_of(s.keys(), **b) != b.default_action())
             .count();
-        kit::row(
-            ui,
-            tr("Pulsanti modificati", "Changed buttons"),
-            changed.to_string(),
-        );
+        kit::changed_row(ui, changed);
         if let Some(l) = s.dpi.levels.get(usize::from(s.dpi.current)) {
             kit::row(ui, "DPI", l.x.to_string());
         }

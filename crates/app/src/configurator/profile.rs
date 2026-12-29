@@ -155,8 +155,10 @@ const ELEMENT_EN: &[(&str, &str)] = &[
     ("Pulsante destro", "Right button"),
     ("Rotella su", "Wheel up"),
     ("Clic rotella", "Wheel click"),
+    ("Rotella", "Wheel"),
     ("Rotella giù", "Wheel down"),
     ("Pulsante DPI", "DPI button"),
+    ("Pulsante superiore", "Top button"),
     ("Avanti", "Forward"),
     ("Indietro", "Back"),
 ];

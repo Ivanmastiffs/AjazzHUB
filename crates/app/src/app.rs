@@ -1348,6 +1348,11 @@ impl eframe::App for CygnusApp {
             tracing::warn!(error = %e, "mx vertical");
             self.status = Some(Status::Error(e));
         }
+        if let Some(old) = self.vertical.solved()
+            && matches!(&self.status, Some(Status::Error(e)) if *e == old)
+        {
+            self.status = None;
+        }
         // Its keys act on the other devices too.
         for ask in self.streamdeck.asks() {
             match ask {

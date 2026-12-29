@@ -682,6 +682,25 @@ pub fn quit(pids: &[u32]) -> bool {
     })
 }
 
+/// Ends programs that did not quit when asked: only when the user wants them
+/// closed. Whether they could be ended.
+pub fn end(pids: &[u32]) -> bool {
+    pids.iter().all(|pid| {
+        // SAFETY: the handle is closed after its only use.
+        let ended = unsafe {
+            OpenProcess(PROCESS_TERMINATE, false, *pid).and_then(|process| {
+                let ended = TerminateProcess(process, 1);
+                let _ = CloseHandle(process);
+                ended
+            })
+        };
+        if let Err(e) = &ended {
+            tracing::warn!(error = %e, "a program was not ended");
+        }
+        ended.is_ok()
+    })
+}
+
 /// Clicks on the window with that title leave the one in front where it
 /// is; false if there is no such window yet.
 pub fn never_in_front(title: &str) -> bool {

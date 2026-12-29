@@ -187,6 +187,18 @@ pub fn cutout_texture(ctx: &egui::Context, photo: &PhotoAsset) -> Option<Cutout>
 
 fn decode_cutout(ctx: &egui::Context, photo: &PhotoAsset) -> Option<Cutout> {
     let mut full = load_photo(photo)?;
+    // A picture that comes without a background: only the crop is taken.
+    if full.get_pixel(0, 0)[3] == 0 {
+        let [w, h] = photo.size.map(|v| v as f32);
+        let c = photo.crop;
+        let [x, y] = [c.x0 * w, c.y0 * h].map(|v| v.round() as u32);
+        let [cw, ch] = [c.width() * w, c.height() * h].map(|v| v.round() as u32);
+        let cut = imageops::crop_imm(&full, x, y, cw, ch).to_image();
+        return Some(Cutout {
+            texture: mipmapped(ctx, photo.id, &cut),
+            origin: [x, y],
+        });
+    }
     let (cut, origin) = cutout(&mut full, photo.body_radius)?;
     let (cw, ch) = cut.dimensions();
     let image = egui::ColorImage::from_rgba_unmultiplied([cw as usize, ch as usize], cut.as_raw());
@@ -505,6 +517,8 @@ pub struct PhotoView<'a> {
     pub interactive: &'a dyn Fn(&Element) -> bool,
     /// Show the element name next to the hovered element.
     pub hover_labels: bool,
+    /// What the element does now, beside its name; `None`: the name only.
+    pub does: &'a dyn Fn(&Element) -> Option<String>,
     /// Elements outlined in the accent colour, at `marked_strength` (0..1,
     /// for fading): on the Fn layer, the keys it cannot remap, as the
     /// original app shows them. The rest of the photo stays as it is.
@@ -527,6 +541,7 @@ impl<'a> PhotoView<'a> {
             selected: None,
             interactive: &|_| true,
             hover_labels: true,
+            does: &|_| None,
             marked: &[],
             marked_strength: 0.0,
             underlay: None,
@@ -643,7 +658,7 @@ impl<'a> PhotoView<'a> {
         if let Some(e) = hovered {
             ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
             if self.hover_labels {
-                label_chip(ui, &mapping, e, area);
+                label_chip(ui, &mapping, e, (self.does)(e), area);
             }
         }
 
@@ -982,13 +997,17 @@ fn fill_polygon(corners: &[Pos2], color: Color32) -> egui::Mesh {
 }
 
 /// Small name tag above the hovered element, drawn on top of everything.
-fn label_chip(ui: &egui::Ui, m: &Mapping, e: &Element, clip: Rect) {
+fn label_chip(ui: &egui::Ui, m: &Mapping, e: &Element, does: Option<String>, clip: Rect) {
     let painter = ui
         .ctx()
         .layer_painter(LayerId::new(Order::Tooltip, Id::unique("photo-label")))
         .with_clip_rect(clip.expand(40.0));
     let font = FontId::proportional(12.5);
-    let galley = painter.layout_no_wrap(e.label().to_owned(), font, crate::theme::palette(ui).text);
+    let words = match does {
+        Some(does) => format!("{} · {}", e.label(), crate::ui_kit::shorten(&does, 40)),
+        None => e.label().to_owned(),
+    };
+    let galley = painter.layout_no_wrap(words, font, crate::theme::palette(ui).text);
     let b = m.bounds(e);
     let size = galley.size() + Vec2::new(14.0, 6.0);
     let mut pos = Pos2::new(b.center().x - size.x / 2.0, b.min.y - size.y - 4.0);

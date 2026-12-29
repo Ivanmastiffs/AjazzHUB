@@ -1,17 +1,18 @@
 //! The pages of the mouse.
 
-use super::fields::{self, Files, Level, computers};
-use super::model::{Action, Button, Config, Program, SCROLL, Setup};
-use super::photo::Side;
+use super::fields::{self, Level, computers};
+use super::model::{Action, Button, Config, Program, SCROLL, Setup, Speed};
 use super::worker::Link;
-use super::{Ask, MxVertical, Page, panel};
+use super::{Ask, MxVertical, Page, panel, photo};
 use crate::configurator::layout::{self, Part};
-use crate::configurator::photo_view;
+use crate::configurator::photo_view::{self, PhotoView};
+use crate::configurator::{PREVIEW_HEIGHT, profile::Element};
+use crate::share::{self as files, Picked};
 use crate::theme::palette;
 use crate::ui_kit::{self as kit, Icon};
 use device::Model;
 use eframe::egui::{
-    self, Align2, Color32, FontId, Id, Rect, Sense, Shape, Stroke, StrokeKind, Vec2, pos2, vec2,
+    self, Align2, FontId, Id, Rect, RichText, Sense, Stroke, StrokeKind, Vec2, pos2, vec2,
 };
 use i18n::tr;
 use protocol::hidpp::DpiValues;
@@ -24,6 +25,36 @@ const VALUES: DpiValues = DpiValues::Range {
     step: 50,
 };
 
+/// Space between the two views of the mouse.
+const VIEW_GAP: f32 = 28.0;
+
+/// Programs that fit in the switch under the pictures.
+const IN_SWITCH: usize = 3;
+
+/// The device in the files exported.
+const FILE: &str = "MX Vertical";
+
+fn dpi_slider(ui: &mut egui::Ui, value: &mut u16, values: &DpiValues) -> bool {
+    let (min, max) = values.limits();
+    let slider = egui::Slider::new(value, min..=max).suffix(" DPI");
+    let changed = kit::slider(ui, slider).changed();
+    if changed {
+        *value = values.nearest(*value);
+    }
+    changed
+}
+
+/// A name with its slider under it, as wide as the panel beside the pictures.
+fn slider_under(ui: &mut egui::Ui, name: &str, add: impl FnOnce(&mut egui::Ui)) {
+    ui.label(name);
+    ui.horizontal(|ui| {
+        // The rest is for the value.
+        ui.spacing_mut().slider_width = (ui.available_width() - 100.0).max(80.0);
+        add(ui);
+    });
+    ui.add_space(6.0);
+}
+
 impl MxVertical {
     pub fn page_ui(&mut self, ui: &mut egui::Ui, page: Page) {
         self.seen = Some(Instant::now());
@@ -33,15 +64,10 @@ impl MxVertical {
             Page::Profiles => tr("Profili", "Profiles"),
             Page::Settings => tr("Impostazioni", "Settings"),
         };
-        let device = (
-            Model::MxVertical.name(),
-            self.present() && !self.is_asleep(),
-        );
-        kit::page_header_with(ui, title, Some(device), |ui| {
-            if let Some(label) = self.battery_label() {
-                kit::tag(ui, &label);
-            }
-        });
+        let there = self.present() && !self.is_asleep();
+        // Only this page names the device, as for the other mice.
+        let device = (page == Page::Configurator).then_some((Model::MxVertical.name(), there));
+        kit::page_header(ui, title, device);
         self.banner(ui);
         // One taken away meanwhile.
         self.program = self.program.filter(|i| *i < self.config.programs.len());
@@ -74,21 +100,7 @@ impl MxVertical {
                 "Il mouse è spento o a riposo: le modifiche arrivano quando si risveglia.",
                 "The mouse is off or asleep: changes reach it when it wakes up.",
             ),
-            Link::Ours | Link::Absent => match self.tools.said.clone() {
-                Some(words) => {
-                    kit::card(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.label(words);
-                            if ui.button("OK").clicked() {
-                                self.tools.said = None;
-                            }
-                        });
-                    });
-                    ui.add_space(8.0);
-                    return;
-                }
-                None => return,
-            },
+            Link::Ours | Link::Absent => return,
         };
         kit::card(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
@@ -153,157 +165,175 @@ impl MxVertical {
     }
 
     fn buttons_page(&mut self, ui: &mut egui::Ui) {
-        layout::split(ui, "mx-vertical", 0.9, 1.0, |ui, part| match part {
+        let [above, side] = photo::views();
+        let aspect = above.photo.crop_aspect() + side.photo.crop_aspect() + 0.05;
+        layout::split(ui, "mx-vertical", aspect, 1.0, |ui, part| match part {
             Part::Photo => self.photo(ui),
             Part::Panel => self.buttons_panel(ui),
         });
-    }
-
-    fn select(&mut self, button: Button) {
-        self.selected = Some(button);
-        self.side = Side::of(button);
     }
 
     fn photo(&mut self, ui: &mut egui::Ui) {
         let Some(area) = layout::photo_area(ui) else {
             return;
         };
-        let side = self.side;
-        let rect = side.fit(area);
-        if side == Side::Above {
-            photo_view::remember_page_photo(ui.ctx(), rect);
+        // From above on the left, from the thumb's side on the right, as
+        // tall as each other: as the other mice.
+        let [above, side] = photo::views();
+        let (a, s) = (above.photo.crop_aspect(), side.photo.crop_aspect());
+        let h = area.height().min((area.width() - VIEW_GAP) / (a + s));
+        let whole = Rect::from_center_size(area.center(), vec2(h * (a + s) + VIEW_GAP, h));
+        let left = Rect::from_min_size(whole.min, vec2(h * a, h));
+        let right = Rect::from_min_max(pos2(left.right() + VIEW_GAP, whole.top()), whole.max);
+        let selected = self.selected.map(Button::id);
+        // The first view flies in from the home; the other comes out from
+        // behind it once it has landed.
+        let hidden = photo_view::photo_hidden(ui.ctx());
+        let reveal = ui.ctx().animate_bool_with_time(
+            Id::unique("mx-side-reveal"),
+            !hidden,
+            crate::theme::anim(0.32),
+        );
+        let gone = (1.0 - reveal).max(layout::panel_out(ui.ctx()));
+        let shift = vec2(-24.0 * gone, 0.0);
+        let setup = self.setup();
+        let accent = palette(ui).accent;
+        // On the buttons that do something else than out of the box.
+        let badge = |painter: &egui::Painter, m: &photo_view::Mapping, e: &Element| {
+            let button = Button::ALL.iter().find(|b| b.id() == e.id);
+            if button.is_some_and(|b| !setup.action(*b).is_usual()) {
+                let b = m.bounds(e);
+                let r = (b.width().min(b.height()) * 0.12).clamp(3.0, 5.0);
+                kit::changed_dot(painter, b.center(), r, accent);
+            }
+        };
+        let does = |e: &Element| {
+            let button = Button::ALL.into_iter().find(|b| b.id() == e.id)?;
+            Some(setup.summary(button))
+        };
+        let show = |ui: &mut egui::Ui, id: &str, profile, rect, opacity: f32, flies: bool| {
+            let mut view = PhotoView::new(id);
+            view.selected = selected;
+            view.flies = flies;
+            view.does = &does;
+            ui.scope(|ui| {
+                if opacity < 1.0 {
+                    ui.multiply_opacity(opacity);
+                }
+                view.show(ui, profile, rect, badge)
+            })
+            .inner
+        };
+        let place = right.translate(shift);
+        let beside = show(ui, "mx-side", side, place, reveal, false);
+        let seen = if hidden { 0.0 } else { 1.0 };
+        let first = show(ui, "mx-above", above, left, seen, true);
+        if let Some(e) = first.clicked.or(beside.clicked) {
+            self.selected = Button::ALL.into_iter().find(|b| b.id() == e.id);
+        } else if first.response.clicked() || beside.response.clicked() {
+            self.selected = None;
         }
-        if !photo_view::photo_hidden(ui.ctx()) {
-            self.picture_and_labels(ui, side, rect);
+        if ui.input(|i| i.key_pressed(egui::Key::Escape)) && !ui.ctx().egui_wants_keyboard_input() {
+            self.selected = None;
         }
-        let below = Rect::from_min_max(pos2(area.left(), area.top()), area.max);
+        self.program_switch(ui, whole);
+    }
+
+    /// Which programs the buttons are for, where the other mice have their
+    /// profiles: only once one has its own settings. Too many to fit are
+    /// chosen in the panel.
+    fn program_switch(&mut self, ui: &mut egui::Ui, under: Rect) {
+        if !(1..=IN_SWITCH).contains(&self.config.programs.len()) {
+            return;
+        }
+        let names: Vec<String> = self
+            .config
+            .programs
+            .iter()
+            .map(|p| kit::shorten(&p.name, 16))
+            .collect();
+        let mut options = vec![(None, tr("Tutte le app", "All apps"))];
+        options.extend(names.iter().enumerate().map(|(i, n)| (Some(i), n.as_str())));
+        let caption = tr("App a cui valgono i pulsanti", "Apps the buttons are for");
         layout::switch_under(
             ui,
-            "mx-side",
-            below,
-            &mut self.side,
-            &[Side::Above, Side::Thumb].map(|s| (s, s.label())),
+            "mx-program-switch",
+            under,
+            &mut self.program,
+            &options,
             &[],
-            tr(
-                "Clicca un tasto per cambiare cosa fa",
-                "Click a button to change what it does",
-            ),
+            caption,
         );
     }
 
-    fn picture_and_labels(&mut self, ui: &mut egui::Ui, side: Side, rect: Rect) {
-        let p = palette(ui);
-        if let Some(cut) = side.picture(ui.ctx()) {
-            let whole = Rect::from_min_max(egui::Pos2::ZERO, pos2(1.0, 1.0));
-            ui.painter()
-                .image(cut.texture.id(), rect, whole, Color32::WHITE);
-        }
-        let hand = ui.interact(rect, Id::unique("mx-photo"), Sense::click());
-        let over = hand.hover_pos();
-        for spot in side.spots() {
-            let hit = over.is_some_and(|at| spot.hit(side, rect, at));
-            // The label is a button too.
-            let summary = self.setup().action(spot.button).summary();
-            let is_usual = self.setup().action(spot.button).is_usual();
-            let summary = if is_usual {
-                spot.button.usual().to_owned()
-            } else {
-                summary
-            };
-            let title = ui.painter().layout_no_wrap(
-                spot.button.label().to_owned(),
-                crate::theme::semibold(13.0),
-                p.text,
-            );
-            let mut job = egui::text::LayoutJob::simple_singleline(
-                summary,
-                FontId::proportional(12.0),
-                if is_usual { p.text_muted } else { p.accent },
-            );
-            job.wrap = egui::text::TextWrapping::truncate_at_width(150.0);
-            let detail = ui.painter().layout_job(job);
-            let size = vec2(title.size().x.max(detail.size().x) + 22.0, 46.0);
-            let (at, is_left) = spot.label;
-            let at = side.point(rect, at);
-            let min = pos2(
-                if is_left { at.x } else { at.x - size.x },
-                at.y - size.y / 2.0,
-            );
-            let label = Rect::from_min_size(min, size);
-            let id = Id::unique(("mx-label", spot.button));
-            let response = ui
-                .interact(label, id, Sense::click())
-                .on_hover_cursor(egui::CursorIcon::PointingHand);
-            response.widget_info(|| {
-                egui::WidgetInfo::labeled(egui::Role::Button, true, spot.button.label())
-            });
-            let hot = hit || response.hovered();
-            let on = self.selected == Some(spot.button);
-            let line = if on || hot { p.accent } else { p.border };
-            let painter = ui.painter();
-            let outline = spot.outline(side, rect);
-            if on || hot {
-                let soft = p.accent.gamma_multiply(if on { 0.32 } else { 0.18 });
-                painter.add(Shape::convex_polygon(
-                    outline,
-                    soft,
-                    Stroke::new(1.5, p.accent),
-                ));
-            }
-            painter.line_segment([at, spot.middle(side, rect)], Stroke::new(1.0, line));
-            painter.circle_filled(spot.middle(side, rect), 3.0, line);
-            let fill = if on { p.accent_soft } else { p.surface };
-            painter.rect(label, 9.0, fill, Stroke::new(1.0, line), StrokeKind::Inside);
-            painter.galley(label.min + vec2(11.0, 5.0), title, p.text);
-            painter.galley(label.min + vec2(11.0, 24.0), detail, p.text);
-            if hit {
-                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-            }
-            if response.clicked() || (hit && hand.clicked()) {
-                self.select(spot.button);
-            }
+    fn program_name(&self) -> &str {
+        match self.program {
+            Some(i) => &self.config.programs[i].name,
+            None => tr("Tutte le app", "All apps"),
         }
     }
 
+    fn dpi_words(&self) -> String {
+        let dpi = self.setup().dpi.or(self.status.dpi);
+        dpi.map_or_else(|| "—".to_owned(), |v| v.to_string())
+    }
+
+    fn overview(&mut self, ui: &mut egui::Ui) {
+        kit::header(ui, Model::MxVertical.name(), &[]);
+        if self.config.programs.len() > IN_SWITCH {
+            self.program_row(ui);
+        }
+        kit::section(ui, tr("Periferica", "Device"), |ui| {
+            if !self.config.programs.is_empty() {
+                let name = self.program_name();
+                kit::row(ui, tr("Impostazioni per", "Settings for"), name);
+            }
+            kit::changed_row(ui, self.setup().changed());
+            kit::row(ui, "DPI", self.dpi_words());
+            if let Some(battery) = self.battery_label() {
+                kit::row(ui, tr("Batteria", "Battery"), battery);
+            }
+        });
+        kit::section(ui, "", |ui| {
+            kit::note(
+                ui,
+                tr(
+                    "I pulsanti modificati funzionano finché Cygnus è aperto, anche ridotto a icona. Nelle finestre aperte come amministratore Windows non li lascia passare.",
+                    "Changed buttons work while Cygnus is open, minimised too. Windows does not let them through to windows opened as administrator.",
+                ),
+            );
+        });
+    }
+
     fn buttons_panel(&mut self, ui: &mut egui::Ui) {
-        self.program_row(ui);
-        let Some(button) = self.selected else {
-            kit::section(ui, tr("Tasti", "Buttons"), |ui| {
-                for button in Button::ALL {
-                    let action = self.setup().action(button);
-                    let summary = if action.is_usual() {
-                        button.usual().to_owned()
-                    } else {
-                        action.summary()
-                    };
-                    if kit::list_row(ui, button.label(), &summary, None, false).clicked() {
-                        self.select(button);
-                    }
-                }
-            });
-            kit::section(ui, "", |ui| {
-                kit::note(
-                    ui,
-                    tr(
-                        "I tasti cambiati funzionano finché Cygnus è aperta, anche ridotta a icona. Nelle finestre aperte come amministratore Windows non li lascia passare.",
-                        "Changed buttons work while Cygnus is open, minimised too. Windows does not let them through to windows opened as administrator.",
-                    ),
-                );
-            });
+        let place = self.selected.and_then(|b| Some((b, photo::element(b)?)));
+        let Some((button, (profile, element))) = place else {
+            self.overview(ui);
             return;
         };
+        let tags: &[&str] = match self.config.programs.is_empty() {
+            true => &[],
+            false => &[self.program_name()],
+        };
+        kit::element_header(ui, element, tags);
+        photo_view::zoom(ui, profile, element, PREVIEW_HEIGHT, |_, _, _| {});
+        ui.add_space(12.0);
+        kit::section(ui, tr("Funzione attuale", "Current function"), |ui| {
+            ui.label(
+                RichText::new(self.setup().summary(button))
+                    .font(crate::theme::semibold(16.0))
+                    .color(palette(ui).text),
+            );
+        });
         let hosts = self.status.hosts.clone();
         let id = Id::unique(("mx-action", self.program, button));
-        kit::section(ui, button.label(), |ui| {
+        kit::section(ui, tr("Modifica", "Edit"), |ui| {
             let setup = match self.program {
                 Some(i) => &mut self.config.programs[i].setup,
                 None => &mut self.config.all,
             };
             let action = setup.action_mut(button);
             fields::action(ui, &mut self.tools, &hosts, id, action, Level::Button);
-            if action.is_usual() {
-                kit::note(ui, button.usual());
-            }
         });
         let uses_panel = match self.setup().action(button) {
             Action::Panel => true,
@@ -316,12 +346,56 @@ impl MxVertical {
         if uses_panel {
             self.quick_actions(ui);
         }
-        if let Some(back) =
-            kit::auto_bar(ui, None, Some((tr("Tutti i tasti", "All buttons"), true)))
-            && back.clicked()
-        {
-            self.selected = None;
+        if self.setup().action(button) == &Action::Speed(Speed::Swap) {
+            let values = self.status.values.clone().unwrap_or(VALUES);
+            kit::section(ui, "DPI", |ui| {
+                slider_under(ui, tr("Seconda velocità", "Second speed"), |ui| {
+                    dpi_slider(ui, &mut self.setup_mut().other_dpi, &values);
+                });
+            });
         }
+        let wheel = button == Button::Middle;
+        if wheel {
+            self.wheel(ui);
+        }
+        ui.add_space(4.0);
+        let setup = self.setup();
+        let changed = !setup.action(button).is_usual() || (wheel && setup.takes_wheel());
+        let reset = kit::auto_bar(ui, None, Some((tr("Ripristina", "Reset"), changed)));
+        if reset.is_some_and(|r| r.clicked()) {
+            let setup = self.setup_mut();
+            *setup.action_mut(button) = Action::Usual;
+            if wheel {
+                setup.usual_wheel();
+            }
+        }
+    }
+
+    /// How the wheel scrolls, with what its click does.
+    fn wheel(&mut self, ui: &mut egui::Ui) {
+        let setup = self.setup_mut();
+        kit::section(ui, tr("Scorrimento", "Scrolling"), |ui| {
+            slider_under(ui, tr("Velocità", "Speed"), |ui| {
+                let slider = egui::Slider::new(&mut setup.scroll, SCROLL).step_by(5.0);
+                kit::slider(ui, slider.suffix("%"));
+            });
+            kit::setting_row(ui, tr("Scorrimento fluido", "Smooth scrolling"), "", |ui| {
+                kit::toggle(ui, &mut setup.smooth);
+            });
+            let title = tr("Direzione invertita", "Inverted direction");
+            kit::setting_row(ui, title, "", |ui| {
+                kit::toggle(ui, &mut setup.inverted);
+            });
+            if setup.takes_wheel() {
+                kit::note(
+                    ui,
+                    tr(
+                        "Così la rotella passa da Cygnus: nelle finestre aperte come amministratore non scorre.",
+                        "This way the wheel goes through Cygnus: it does not scroll windows opened as administrator.",
+                    ),
+                );
+            }
+        });
     }
 
     fn quick_actions(&mut self, ui: &mut egui::Ui) {
@@ -385,21 +459,15 @@ impl MxVertical {
     }
 
     fn pointer_page(&mut self, ui: &mut egui::Ui) {
-        ui.set_max_width(820.0);
+        ui.set_max_width(760.0);
         let values = self.status.values.clone().unwrap_or(VALUES);
-        let (min, max) = values.limits();
         let own = self.status.dpi.unwrap_or(1000);
         kit::panel(ui, |ui| {
             self.program_row(ui);
-            kit::section(ui, tr("Velocità", "Speed"), |ui| {
+            kit::section(ui, "DPI", |ui| {
                 let slider = |ui: &mut egui::Ui, value: &mut u16| {
                     ui.spacing_mut().slider_width = 240.0;
-                    let slider = egui::Slider::new(value, min..=max).suffix(" DPI");
-                    let changed = kit::slider(ui, slider).changed();
-                    if changed {
-                        *value = values.nearest(*value);
-                    }
-                    changed
+                    dpi_slider(ui, value, &values)
                 };
                 kit::setting_row(
                     ui,
@@ -434,108 +502,119 @@ impl MxVertical {
                     },
                 );
             });
-            kit::section(ui, tr("Rotella", "Wheel"), |ui| {
-                let setup = self.setup_mut();
-                kit::setting_row(
-                    ui,
-                    tr("Velocità di scorrimento", "Scrolling speed"),
-                    tr(
-                        "Quanto scorre a ogni scatto.",
-                        "How far each notch scrolls.",
-                    ),
-                    |ui| {
-                        ui.spacing_mut().slider_width = 240.0;
-                        let slider = egui::Slider::new(&mut setup.scroll, SCROLL).step_by(5.0);
-                        kit::slider(ui, slider.suffix("%"));
-                    },
-                );
-                kit::setting_row(
-                    ui,
-                    tr("Scorrimento fluido", "Smooth scrolling"),
-                    tr(
-                        "La pagina scivola invece di andare a scatti.",
-                        "The page glides instead of jumping.",
-                    ),
-                    |ui| {
-                        kit::toggle(ui, &mut setup.smooth);
-                    },
-                );
-                kit::setting_row(
-                    ui,
-                    tr("Direzione invertita", "Inverted direction"),
-                    tr(
-                        "La pagina segue la rotella, come sui telefoni.",
-                        "The page follows the wheel, as on phones.",
-                    ),
-                    |ui| {
-                        kit::toggle(ui, &mut setup.inverted);
-                    },
-                );
-                if setup.takes_wheel() {
-                    kit::note(
-                        ui,
-                        tr(
-                            "Con queste modifiche la rotella passa da Cygnus: nelle finestre aperte come amministratore non scorre.",
-                            "With these changes the wheel goes through Cygnus: it does not scroll windows opened as administrator.",
-                        ),
-                    );
-                }
-            });
         });
     }
 
+    /// Laid out like the profiles of the other mice: the list on the left,
+    /// what the chosen one holds on the right.
     fn profiles_page(&mut self, ui: &mut egui::Ui) {
-        ui.set_max_width(820.0);
-        kit::panel(ui, |ui| {
-            kit::section(
-                ui,
-                tr(
-                    "App con impostazioni proprie",
-                    "Apps with their own settings",
-                ),
-                |ui| {
-                    kit::note(
-                        ui,
-                        tr(
-                            "Quando una di queste app è in primo piano, tasti, velocità e rotella cambiano da soli. Scegli l'app da modificare, poi vai in Configuratore o Puntatore.",
-                            "While one of these apps is in front, buttons, speed and wheel change by themselves. Choose the app to edit, then go to Configurator or Pointer.",
-                        ),
-                    );
-                    ui.add_space(6.0);
-                    let in_use = tr("In modifica", "Editing");
-                    let tag = |on: bool| on.then_some(in_use);
-                    let on = self.program.is_none();
-                    let words = tr(
-                        "Dove non c'è un'app qui sotto",
-                        "Wherever no app below applies",
-                    );
-                    if kit::list_row(ui, tr("Tutte le app", "All apps"), words, tag(on), on)
-                        .clicked()
-                    {
-                        self.program = None;
-                    }
-                    let programs = self.config.programs.iter().map(|p| (&p.name, &p.exe));
-                    for (i, (name, exe)) in programs.enumerate() {
-                        let on = self.program == Some(i);
-                        if kit::list_row(ui, name, exe, tag(on), on).clicked() {
-                            self.program = Some(i);
-                        }
-                    }
-                },
+        let list_width = 280.0_f32.min(ui.available_width() * 0.4);
+        ui.horizontal_top(|ui| {
+            ui.vertical(|ui| {
+                ui.set_width(list_width);
+                kit::panel(ui, |ui| self.programs(ui));
+            });
+            ui.add_space(16.0);
+            ui.vertical(|ui| {
+                ui.set_max_width(640.0);
+                self.program_detail(ui);
+            });
+        });
+        if let Some(file) = files::dropped(ui).first() {
+            self.read(file);
+        }
+    }
+
+    fn programs(&mut self, ui: &mut egui::Ui) {
+        kit::section(ui, "App", |ui| {
+            let count = |setup: &Setup| match setup.changed() {
+                0 => tr("Pulsanti predefiniti", "Default buttons").to_owned(),
+                1 => tr("1 pulsante modificato", "1 button changed").to_owned(),
+                n => tr!("{n} pulsanti modificati", "{n} buttons changed"),
+            };
+            let tag = |on: bool| on.then_some(tr("in modifica", "editing"));
+            let on = self.program.is_none();
+            let words = count(&self.config.all);
+            if kit::list_row(ui, tr("Tutte le app", "All apps"), &words, tag(on), on).clicked() {
+                self.program = None;
+            }
+            for (i, one) in self.config.programs.iter().enumerate() {
+                let on = self.program == Some(i);
+                if kit::list_row(ui, &one.name, &count(&one.setup), tag(on), on).clicked() {
+                    self.program = Some(i);
+                }
+            }
+        });
+        kit::section(ui, tr("Aggiungi un'app", "Add an app"), |ui| {
+            if let Some(new) = self.tools.app(ui, "mx-add-program", "") {
+                self.add_program(new.name, new.exe);
+            }
+        });
+        match files::section(ui, &mut self.share, true, Some(FILE)) {
+            Some(Picked::Import(file)) => self.read(&file),
+            Some(Picked::Export(file)) => {
+                if let Err(e) = self.config.save(&file) {
+                    self.tools.said = Some(tr!("File non salvato: {e}", "File not saved: {e}"));
+                }
+            }
+            None => {}
+        }
+    }
+
+    /// Reads settings from a file, to be confirmed.
+    fn read(&mut self, file: &std::path::Path) {
+        let text = std::fs::read_to_string(file).map_err(|e| e.to_string());
+        match text.and_then(|t| Config::from_text(&t).map_err(|e| e.to_string())) {
+            Ok(config) => {
+                self.import = Some(config);
+                self.ask = Some(Ask::Import);
+            }
+            Err(e) => self.tools.said = Some(tr!("File non letto: {e}", "File not read: {e}")),
+        }
+    }
+
+    fn program_detail(&mut self, ui: &mut egui::Ui) {
+        let p = palette(ui);
+        kit::card(ui, |ui| {
+            ui.label(
+                RichText::new(self.program_name())
+                    .font(crate::theme::semibold(16.0))
+                    .color(p.text),
             );
-            kit::section(ui, "", |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(tr("Aggiungi un'app", "Add an app"));
-                    if let Some(new) = self.tools.app(ui, "mx-add-program", "") {
-                        self.add_program(new.name, new.exe);
-                    }
-                    if let Some(i) = self.program
-                        && ui.button(tr("Togli questa", "Remove this one")).clicked()
-                    {
+            ui.add_space(2.0);
+            let words = match self.program {
+                None => tr(
+                    "Dove non c'è un'app con impostazioni proprie",
+                    "Wherever no app has its own settings",
+                ),
+                Some(_) => tr(
+                    "Attivo da solo quando l'app è in primo piano",
+                    "Active by itself while the app is in front",
+                ),
+            };
+            ui.label(RichText::new(words).small().color(p.text_secondary));
+            kit::divider(ui);
+            kit::section_title(ui, tr("Contenuto", "Contents"));
+            kit::row(ui, "DPI", self.dpi_words());
+            let setup = self.setup();
+            let scroll = format!("{}%", setup.scroll);
+            kit::row(ui, tr("Velocità di scorrimento", "Scrolling speed"), scroll);
+            for button in Button::ALL {
+                if let Some((_, element)) = photo::element(button) {
+                    kit::row(ui, element.label(), setup.summary(button));
+                }
+            }
+            if let Some(i) = self.program {
+                kit::divider(ui);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let button = ui
+                        .button(tr("Togli questa app", "Remove this app"))
+                        .on_hover_cursor(egui::CursorIcon::PointingHand);
+                    if button.clicked() {
                         self.ask = Some(Ask::Remove(i));
                     }
                 });
-            });
+            }
         });
     }
 
@@ -564,10 +643,9 @@ impl MxVertical {
     }
 
     fn settings_page(&mut self, ui: &mut egui::Ui) {
-        ui.set_max_width(820.0);
-        let file = Id::unique("mx-file");
+        ui.set_max_width(760.0);
         kit::panel(ui, |ui| {
-            kit::section(ui, "", |ui| {
+            kit::section(ui, tr("Generale", "General"), |ui| {
                 kit::setting_row(
                     ui,
                     tr("Usa questa app", "Use this app"),
@@ -630,48 +708,23 @@ impl MxVertical {
                     });
                 }
             });
-            kit::section(ui, tr("Impostazioni salvate", "Saved settings"), |ui| {
-                ui.horizontal(|ui| {
-                    if ui.button(tr("Esporta…", "Export…")).clicked() {
-                        self.tools.choose(file.with("save"), Files::Save);
-                    }
-                    if ui.button(tr("Importa…", "Import…")).clicked() {
-                        self.tools.choose(file.with("open"), Files::Open);
-                    }
-                    if ui.button(tr("Ripristina", "Reset")).clicked() {
-                        self.ask = Some(Ask::Reset);
-                    }
-                });
-            });
-            kit::section(ui, tr("Informazioni", "About"), |ui| {
+            kit::section(ui, tr("Periferica", "Device"), |ui| {
                 let unknown = || "—".to_owned();
                 let link = self.connection().map_or_else(unknown, |c| c.to_string());
                 kit::row(ui, tr("Collegamento", "Connection"), link);
                 let firmware = self.status.firmware.clone();
                 kit::row(ui, "Firmware", firmware.unwrap_or_else(unknown));
+                let title = tr("Impostazioni di partenza", "Initial settings");
+                kit::setting_row(ui, title, "", |ui| {
+                    let button = ui
+                        .button(tr("Ripristina", "Reset"))
+                        .on_hover_cursor(egui::CursorIcon::PointingHand);
+                    if button.clicked() {
+                        self.ask = Some(Ask::Reset);
+                    }
+                });
             });
         });
-        if let Some(to) = self.tools.chosen(file.with("save"))
-            && let Err(e) = self.config.save(&to)
-        {
-            self.tools.said = Some(tr!("File non salvato: {e}", "File not saved: {e}"));
-        }
-        if let Some(from) = self.tools.chosen(file.with("open")) {
-            let read = std::fs::read_to_string(from).map_err(|e| e.to_string());
-            let read = read.and_then(|t| Config::from_text(&t).map_err(|e| e.to_string()));
-            match read {
-                Ok(config) => {
-                    self.config = config;
-                    self.program = None;
-                    if let Some(e) = self.give() {
-                        self.tools.said = Some(e);
-                    }
-                }
-                Err(e) => {
-                    self.tools.said = Some(tr!("File non letto: {e}", "File not read: {e}"));
-                }
-            }
-        }
     }
 
     fn confirm(&mut self, ui: &egui::Ui) {
@@ -707,11 +760,21 @@ impl MxVertical {
                 .to_owned(),
                 tr("Ripristina", "Reset"),
             ),
+            Ask::Import => (
+                tr("Importare le impostazioni?", "Import the settings?"),
+                tr(
+                    "Pulsanti, velocità, rotella e app verranno sostituiti.",
+                    "Buttons, speed, wheel and apps will be replaced.",
+                )
+                .to_owned(),
+                tr("Importa", "Import"),
+            ),
         };
         let Some(yes) = kit::confirm_dialog(ui, "mx-vertical", title, &message, action) else {
             return;
         };
         self.ask = None;
+        let import = self.import.take();
         if !yes {
             return;
         }
@@ -722,6 +785,15 @@ impl MxVertical {
                 self.program = None;
             }
             Ask::Remove(_) => {}
+            Ask::Import => {
+                if let Some(config) = import {
+                    self.config = config;
+                    self.program = None;
+                    if let Some(e) = self.give() {
+                        self.tools.said = Some(e);
+                    }
+                }
+            }
             Ask::Reset => {
                 self.config = Config::default();
                 self.program = None;

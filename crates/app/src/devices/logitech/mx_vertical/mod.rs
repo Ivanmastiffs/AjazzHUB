@@ -19,6 +19,7 @@ mod worker;
 
 use crate::battery;
 use crate::devices::Notices;
+use crate::share::Share;
 use device::hidpp::{Paired, Way};
 use device::{Connection, PhysicalDevice};
 use eframe::egui;
@@ -29,7 +30,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 use worker::{Link, Status, Worker};
 
-pub use photo::{PHOTO, picture};
+pub use photo::PHOTO;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Page {
@@ -45,6 +46,8 @@ enum Ask {
     GoTo(u8),
     Remove(usize),
     Reset,
+    /// Settings read from a file.
+    Import,
 }
 
 pub struct MxVertical {
@@ -57,11 +60,12 @@ pub struct MxVertical {
     /// The program whose setup is on the pages; `None`: all of them.
     program: Option<usize>,
     selected: Option<Button>,
-    side: photo::Side,
     /// The place of the quick actions being changed.
     place: usize,
     tools: Tools,
     ask: Option<Ask>,
+    share: Share,
+    import: Option<Config>,
     panel: panel::Panel,
     /// When a page was last on screen.
     seen: Option<Instant>,
@@ -83,10 +87,11 @@ impl MxVertical {
             config,
             program: None,
             selected: None,
-            side: photo::Side::default(),
             place: 0,
             tools: Tools::new(ctx.clone()),
             ask: None,
+            share: Share::default(),
+            import: None,
             panel: panel::Panel::default(),
             seen: None,
         }
@@ -151,6 +156,13 @@ impl MxVertical {
         }
         self.panel.show(ctx, &self.worker);
         told.or_else(|| self.tools.poll())
+    }
+
+    /// The error told when Logitech's program did not close, once that is
+    /// over: it closed later, or the user is trying again.
+    pub fn solved(&mut self) -> Option<String> {
+        let over = self.status.link != Link::Theirs || self.tools.closing;
+        self.tools.refused.take_if(|_| over)
     }
 
     /// Gives the changes to the thread and saves them; what went wrong.

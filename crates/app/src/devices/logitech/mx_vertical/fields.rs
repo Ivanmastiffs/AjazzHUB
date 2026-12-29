@@ -19,14 +19,6 @@ enum Arrival {
     Closed,
 }
 
-/// What a file is chosen for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Files {
-    Any,
-    Open,
-    Save,
-}
-
 /// What the fields need between a frame and the next.
 pub struct Tools {
     ctx: egui::Context,
@@ -38,7 +30,10 @@ pub struct Tools {
     file: Option<(Id, PathBuf)>,
     /// Logitech's program is being closed.
     pub closing: bool,
+    /// Something went wrong, to be told.
     pub said: Option<String>,
+    /// What was told when Logitech's program did not close.
+    pub refused: Option<String>,
     tx: Sender<Arrival>,
     rx: Receiver<Arrival>,
 }
@@ -55,6 +50,7 @@ impl Tools {
             file: None,
             closing: false,
             said: None,
+            refused: None,
             tx,
             rx,
         }
@@ -80,47 +76,43 @@ impl Tools {
                 }
                 Arrival::Failed(e) => {
                     self.closing = false;
+                    self.refused = Some(e.clone());
                     told = Some(e);
                 }
                 Arrival::Closed => self.closing = false,
             }
         }
-        told
+        told.or_else(|| self.said.take())
     }
 
     /// The file chosen for a field, once.
-    pub fn chosen(&mut self, id: Id) -> Option<PathBuf> {
+    fn chosen(&mut self, id: Id) -> Option<PathBuf> {
         self.file.take_if(|(for_, _)| *for_ == id).map(|(_, f)| f)
     }
 
     /// Opens the file chooser of Windows, beside the page.
-    pub fn choose(&mut self, id: Id, files: Files) {
+    fn choose(&mut self, id: Id) {
         if std::mem::replace(&mut self.choosing, true) {
             return;
         }
         self.work(move || {
             pc::start_window_thread();
-            let new = rfd::FileDialog::new();
-            let ours = tr("Impostazioni di MX Vertical", "MX Vertical settings");
-            let file = match files {
-                Files::Any => new.pick_file(),
-                Files::Open => new.add_filter(ours, &["json"]).pick_file(),
-                Files::Save => new
-                    .add_filter(ours, &["json"])
-                    .set_file_name("MX Vertical.json")
-                    .save_file(),
-            };
+            let file = rfd::FileDialog::new().pick_file();
             Arrival::File(id, file)
         });
     }
 
     /// Asks Logitech's programs to quit, as Windows does before an update.
+    /// They may refuse (seen with Logi Options+): then they are ended, as
+    /// the user wants them closed.
     pub fn close_theirs(&mut self) {
         self.closing = true;
         self.work(|| {
-            let found = device::hidpp::other_programs();
-            let pids: Vec<u32> = found.into_iter().map(|p| p.pid).collect();
-            if pc::quit(&pids) {
+            let running = || -> Vec<u32> {
+                let found = device::hidpp::other_programs();
+                found.into_iter().map(|p| p.pid).collect()
+            };
+            if pc::quit(&running()) || pc::end(&running()) {
                 return Arrival::Closed;
             }
             let words = tr(
@@ -271,7 +263,25 @@ impl Kind {
     }
 }
 
-fn choice<T: Copy + PartialEq>(
+/// A menu as wide as the panel, as those of the other mice.
+fn choice<T: Copy + PartialEq>(ui: &mut egui::Ui, id: Id, value: &mut T, options: &[(T, &str)]) {
+    let now = options.iter().find(|(option, _)| option == value);
+    egui::ComboBox::from_id_salt(id)
+        .width(ui.available_width())
+        .height(420.0)
+        .selected_text(now.map_or("", |(_, label)| *label))
+        .show_ui(ui, |ui| {
+            for (option, label) in options {
+                if kit::combo_item(ui, option == value, label).clicked() {
+                    *value = *option;
+                }
+            }
+        })
+        .response
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+}
+
+fn one_of<T: Copy + PartialEq>(
     ui: &mut egui::Ui,
     id: Id,
     value: &mut T,
@@ -279,7 +289,7 @@ fn choice<T: Copy + PartialEq>(
     name: fn(T) -> &'static str,
 ) {
     let options: Vec<(T, &str)> = all.iter().map(|v| (*v, name(*v))).collect();
-    kit::dropdown(ui, &format!("{id:?}"), value, &options);
+    choice(ui, id, value, &options);
 }
 
 fn text(ui: &mut egui::Ui, value: &mut String, hint: &str) {
@@ -302,18 +312,18 @@ pub fn action(
 ) {
     let mut kind = Kind::of(value);
     let kinds: Vec<Kind> = Kind::ALL.into_iter().filter(|k| k.fits(level)).collect();
-    choice(ui, id.with("kind"), &mut kind, &kinds, Kind::label);
+    one_of(ui, id.with("kind"), &mut kind, &kinds, Kind::label);
     if kind != Kind::of(value) {
         *value = kind.make();
     }
     let more = id.with("more");
     match value {
         Action::Usual | Action::Nothing | Action::Panel => {}
-        Action::Click(v) => choice(ui, more, v, Click::ALL, Click::label),
-        Action::Preset(v) => choice(ui, more, v, Preset::ALL, Preset::label),
-        Action::Media(v) => choice(ui, more, v, Media::ALL, Media::label),
-        Action::Scroll(v) => choice(ui, more, v, Sideways::ALL, Sideways::label),
-        Action::Speed(v) => choice(ui, more, v, Speed::ALL, Speed::label),
+        Action::Click(v) => one_of(ui, more, v, Click::ALL, Click::label),
+        Action::Preset(v) => one_of(ui, more, v, Preset::ALL, Preset::label),
+        Action::Media(v) => one_of(ui, more, v, Media::ALL, Media::label),
+        Action::Scroll(v) => one_of(ui, more, v, Sideways::ALL, Sideways::label),
+        Action::Speed(v) => one_of(ui, more, v, Speed::ALL, Speed::label),
         Action::Keys(keys) => {
             ui.horizontal(|ui| shortcut_field(ui, &mut tools.recording, keys, more));
         }
@@ -328,7 +338,7 @@ pub fn action(
             }
             ui.horizontal(|ui| {
                 if ui.button(tr("Sfoglia…", "Browse…")).clicked() {
-                    tools.choose(more, Files::Any);
+                    tools.choose(more);
                 }
                 text(ui, path, tr("Percorso del file", "Path of the file"));
             });
@@ -379,7 +389,7 @@ pub fn action(
                 .zip(names.iter())
                 .map(|(i, name)| (i, name.as_str()))
                 .collect();
-            kit::dropdown(ui, &format!("{more:?}"), host, &options);
+            choice(ui, more, host, &options);
             kit::note(
                 ui,
                 tr(

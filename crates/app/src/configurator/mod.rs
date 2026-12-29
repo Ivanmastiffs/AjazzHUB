@@ -79,7 +79,6 @@ pub fn cutout_of(ctx: &egui::Context, model: Model) -> Option<photo_view::Cutout
         Model::GoxlrMini => goxlr_mini::picture(ctx),
         Model::G435 => g435::picture(ctx),
         Model::StreamDeck => stream_deck::picture(ctx),
-        Model::MxVertical => mx_vertical::picture(ctx),
         _ => photo_view::cutout_texture(ctx, photo_of(model)),
     }
 }

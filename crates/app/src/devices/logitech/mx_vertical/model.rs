@@ -30,12 +30,13 @@ impl Button {
         }
     }
 
-    pub fn label(self) -> &'static str {
+    /// Its name on the pictures.
+    pub fn id(self) -> &'static str {
         match self {
-            Self::Middle => tr("Clic della rotella", "Wheel click"),
-            Self::Back => tr("Tasto indietro", "Back button"),
-            Self::Forward => tr("Tasto avanti", "Forward button"),
-            Self::Top => tr("Tasto superiore", "Top button"),
+            Self::Middle => "Middle",
+            Self::Back => "Back",
+            Self::Forward => "Forward",
+            Self::Top => "Top",
         }
     }
 
@@ -326,6 +327,22 @@ impl Default for Setup {
 }
 
 impl Setup {
+    /// Buttons that do something else than out of the box.
+    pub fn changed(&self) -> usize {
+        let changed = |b: &&Button| !self.action(**b).is_usual();
+        Button::ALL.iter().filter(changed).count()
+    }
+
+    /// What a button does now, in words.
+    pub fn summary(&self, button: Button) -> String {
+        let action = self.action(button);
+        if action.is_usual() {
+            button.usual().to_owned()
+        } else {
+            action.summary()
+        }
+    }
+
     pub fn action(&self, button: Button) -> &Action {
         match button {
             Button::Middle => &self.middle,
@@ -354,6 +371,11 @@ impl Setup {
     /// Whether the turns of the wheel have to.
     pub fn takes_wheel(&self) -> bool {
         self.inverted || self.smooth || self.scroll != 100
+    }
+
+    /// The wheel scrolls as Windows says again.
+    pub fn usual_wheel(&mut self) {
+        (self.inverted, self.smooth, self.scroll) = (false, false, 100);
     }
 }
 
@@ -514,6 +536,14 @@ mod tests {
                 .all(|b| config.all.diverted(*b) == (false, false))
         );
         assert!(!config.all.takes_wheel() && config.all.dpi.is_none());
+        let mut fast = Setup {
+            scroll: 200,
+            smooth: true,
+            ..Setup::default()
+        };
+        assert!(fast.takes_wheel());
+        fast.usual_wheel();
+        assert_eq!(fast, Setup::default());
     }
 
     #[test]
