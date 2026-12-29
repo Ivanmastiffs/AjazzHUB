@@ -194,7 +194,7 @@ impl Pages {
                     macro_page::Event::Error(t) => Event::Error(t),
                 });
             }
-            Page::Profiles => return profiles(ui, kb, &mut self.transfer),
+            Page::Profiles => return profiles(ui, kb, &mut self.transfer, snapshot),
         }
         None
     }
@@ -966,8 +966,13 @@ impl Transfer {
 }
 
 /// "Profili" page: the onboard profiles, laid out like the other devices'.
-fn profiles(ui: &mut egui::Ui, kb: &mut Ak33, transfer: &mut Transfer) -> Option<Event> {
-    kit::page_header(ui, tr("Profili", "Profiles"), None);
+fn profiles(
+    ui: &mut egui::Ui,
+    kb: &mut Ak33,
+    transfer: &mut Transfer,
+    snapshot: Option<&Snapshot>,
+) -> Option<Event> {
+    layout::device_bar(ui, tr("Profili", "Profiles"), &PROFILE, snapshot);
     let Some(state) = kb.state.clone() else {
         transfer.import = None;
         return None;

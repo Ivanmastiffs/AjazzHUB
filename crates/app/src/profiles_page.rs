@@ -188,7 +188,8 @@ impl ProfilesPage {
         }
         let mut event = self.take_dropped(ui);
 
-        kit::page_header(ui, tr("Profili", "Profiles"), None);
+        let title = tr("Profili", "Profiles");
+        crate::configurator::layout::model_bar(ui, title, device::Model::Ak820Pro, inputs.snapshot);
         let list_width = 280.0_f32.min(ui.available_width() * 0.4);
         kit::page_scroll(ui, |ui| {
             ui.horizontal_top(|ui| {

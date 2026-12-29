@@ -182,6 +182,10 @@ impl Ak33 {
 }
 
 impl Library for Ak33 {
+    fn model(&self) -> device::Model {
+        device::Model::Ak33Rgb
+    }
+
     fn macros(&self) -> &MacroSet {
         &self.edited.set
     }

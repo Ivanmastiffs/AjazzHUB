@@ -465,6 +465,10 @@ fn find(snapshot: Option<&Snapshot>) -> Option<&device::DetectedDevice> {
 }
 
 impl Library for Mouse {
+    fn model(&self) -> device::Model {
+        device::Model::Aj179Pro
+    }
+
     fn macros(&self) -> &MacroSet {
         &self.library.macros
     }

@@ -73,7 +73,8 @@ impl DeviceSettingsPage {
         config: &mut AppConfig,
     ) -> Option<Event> {
         let mut event = None;
-        ui_kit::page_header(ui, tr("Impostazioni", "Settings"), None);
+        let title = tr("Impostazioni", "Settings");
+        crate::configurator::layout::model_bar(ui, title, device::Model::Ak820Pro, snapshot);
         let cable = device_on(snapshot, Connection::UsbCable);
         let receiver = device_on(snapshot, Connection::Receiver24G);
         let busy = self.job.is_some();

@@ -6,7 +6,7 @@ use super::profile::DeviceProfile;
 use crate::battery::State;
 use crate::theme::palette;
 use crate::ui_kit;
-use device::Snapshot;
+use device::{Model, Snapshot};
 use eframe::egui::{self, Frame, Margin, Pos2, Rect, Sense, Vec2};
 
 /// Below this page width (points) the panel moves under the photo.
@@ -127,14 +127,19 @@ pub fn device_bar(
     profile: &DeviceProfile,
     snapshot: Option<&Snapshot>,
 ) {
+    model_bar(ui, title, profile.model, snapshot);
+}
+
+/// The same for the pages without a photo.
+pub fn model_bar(ui: &mut egui::Ui, title: &str, model: Model, snapshot: Option<&Snapshot>) {
     let connected = snapshot.is_some_and(|s| {
         s.recognised()
             .filter(|d| crate::devices::connection_present(d))
             .filter_map(|d| d.recognition.as_ref())
-            .any(|r| r.model == Some(profile.model))
+            .any(|r| r.model == Some(model))
     });
-    let battery = snapshot.and_then(|s| crate::battery::of(s, profile.model));
-    ui_kit::page_header_with(ui, title, Some((profile.name, connected)), |ui| {
+    let battery = snapshot.and_then(|s| crate::battery::of(s, model));
+    ui_kit::page_header_with(ui, title, Some((model.name(), connected)), |ui| {
         if let Some(state) = battery {
             let green = matches!(state, State::Charging | State::Full);
             crate::battery::tag(ui, state, state.label(), green);

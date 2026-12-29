@@ -118,8 +118,10 @@ pub(super) fn ui(
     mouse: &mut Mouse,
     edit: &mut Option<(u8, String)>,
     transfer: &mut Transfer,
+    snapshot: Option<&device::Snapshot>,
 ) -> Option<Event> {
-    kit::page_header(ui, tr("Profili", "Profiles"), None);
+    let title = tr("Profili", "Profiles");
+    crate::configurator::layout::model_bar(ui, title, device::Model::Aj179Pro, snapshot);
     let Some(state) = mouse.state.clone() else {
         *edit = None;
         transfer.import = None;

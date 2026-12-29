@@ -63,7 +63,8 @@ impl MacroPage {
         }
         self.record(ui, editor);
 
-        kit::page_header(ui, tr("Macro", "Macros"), None);
+        let title = tr("Macro", "Macros");
+        crate::configurator::layout::model_bar(ui, title, editor.model(), snapshot);
         let mut event = None;
         let gap = 16.0;
         let list_width = 280.0_f32.min(ui.available_width() * 0.4);
@@ -452,6 +453,8 @@ fn from_editor(e: keymaps::Event) -> Event {
 
 /// A device's macro library, as the page edits it.
 pub trait Library {
+    /// The device the macros are for.
+    fn model(&self) -> device::Model;
     fn macros(&self) -> &MacroSet;
     fn macros_mut(&mut self) -> &mut MacroSet;
     /// Names of what uses the macro (keys, buttons).
@@ -484,6 +487,10 @@ pub trait Library {
 }
 
 impl Library for KeymapEditor {
+    fn model(&self) -> device::Model {
+        device::Model::Ak820Pro
+    }
+
     fn macros(&self) -> &MacroSet {
         KeymapEditor::macros(self)
     }

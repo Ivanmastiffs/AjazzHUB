@@ -67,13 +67,10 @@ impl MxVertical {
             Page::Settings => tr("Impostazioni", "Settings"),
         };
         let there = self.present() && !self.is_asleep();
-        // Only this page names the device, as for the other mice.
-        let device = (page == Page::Configurator).then_some((Model::MxVertical.name(), there));
+        let device = Some((Model::MxVertical.name(), there));
         kit::page_header_with(ui, title, device, |ui| {
             let state = battery::State::new(self.charging(), self.battery());
-            if let Some((state, label)) = state.zip(self.battery_label())
-                && page == Page::Configurator
-            {
+            if let Some((state, label)) = state.zip(self.battery_label()) {
                 battery::tag(ui, state, label, self.charging());
             }
         });

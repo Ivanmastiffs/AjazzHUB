@@ -13,7 +13,7 @@ use crate::configurator::{
 use crate::macro_page::{self, MacroPage};
 use crate::theme::palette;
 use crate::ui_kit as kit;
-use device::Snapshot;
+use device::{Model, Snapshot};
 use eframe::egui::{self, Pos2, RichText};
 use i18n::tr;
 use protocol::mouse::{self as proto, Action, Button, DpiLevel, DpiTable, ReportRate};
@@ -82,7 +82,7 @@ impl Pages {
         match page {
             Page::Configurator => self.configurator(ui, mouse, snapshot),
             Page::Pointer => {
-                self.pointer(ui, mouse);
+                self.pointer(ui, mouse, snapshot);
                 None
             }
             Page::Macros => self.macros.ui(ui, mouse, snapshot, true).map(|e| match e {
@@ -90,10 +90,11 @@ impl Pages {
                 macro_page::Event::Error(t) => Event::Error(t),
             }),
             Page::Profiles => {
-                super::profiles::ui(ui, mouse, &mut self.profile_name, &mut self.transfer)
+                let (name, transfer) = (&mut self.profile_name, &mut self.transfer);
+                super::profiles::ui(ui, mouse, name, transfer, snapshot)
             }
             Page::Settings => {
-                self.settings(ui, mouse);
+                self.settings(ui, mouse, snapshot);
                 None
             }
         }
@@ -381,8 +382,9 @@ impl Pages {
 
     // ------------------------------------------------------------- pointer
 
-    fn pointer(&mut self, ui: &mut egui::Ui, mouse: &mut Mouse) {
-        kit::page_header(ui, tr("Puntatore", "Pointer"), None);
+    fn pointer(&mut self, ui: &mut egui::Ui, mouse: &mut Mouse, snapshot: Option<&Snapshot>) {
+        let title = tr("Puntatore", "Pointer");
+        layout::model_bar(ui, title, Model::Aj179Pro, snapshot);
         let Some(state) = mouse.state.clone() else {
             self.dpi_drag = None;
             self.color_edit = None;
@@ -570,8 +572,9 @@ impl Pages {
 
     // ------------------------------------------------------------ settings
 
-    fn settings(&mut self, ui: &mut egui::Ui, mouse: &mut Mouse) {
-        kit::page_header(ui, tr("Impostazioni", "Settings"), None);
+    fn settings(&mut self, ui: &mut egui::Ui, mouse: &mut Mouse, snapshot: Option<&Snapshot>) {
+        let title = tr("Impostazioni", "Settings");
+        layout::model_bar(ui, title, Model::Aj179Pro, snapshot);
         let Some(state) = mouse.state.clone() else {
             self.option_drag = None;
             return;
